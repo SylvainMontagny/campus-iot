@@ -140,15 +140,18 @@ Campus IoT reads from and writes to an existing BACnet controller. If you don't 
 ## **3. Getting Started**
 Campus IoT needs to run on the network host to be able to use the "who is" command for network discovery.
 
-1. Run the following command on any hardware where docker is installed:
+1. Run the following command on any hardware where docker is installed (add 'sudo' for admin privileges):
 ```bash
 docker run -d \
-  --name campus-iot \
+  --name campus-IoT \
   --network host \
   --restart unless-stopped \
+  -v campus-iot-data:/app/data \
+  -e PORT=3000 \
   montagny/campus-iot:latest
 ```
-2. Open <http://localhost:3000>
+
+1. Open <http://localhost:3000>
 
 Alternatively, you can run this application directly with npm:
 
