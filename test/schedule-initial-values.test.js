@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { scheduleInitialValues } = require("../src/zones-schedules/initial-values");
-const { buildWriteValuesRequest } = require("../src/bms-connections/adapters/distech-rest/device-communication");
+const { buildWriteValuesRequest } = require("../src/bms-connections/adapters/distech-api/device-communication");
 const { createDefaultZonesSchedules } = require("../src/zones-schedules/configuration");
 
 const deviceProfiles = {

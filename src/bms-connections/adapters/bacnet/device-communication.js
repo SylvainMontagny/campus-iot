@@ -7,6 +7,123 @@ const BACNET_PORT = 47808;
 
 let sharedClient = null;
 
+/** Native BACnet adapter: writes uplink objects, then reads downlink values into device.bacnet.objects[*].value. */
+async function processBacnet(device, { client, previousValues = {}, timeout = DEFAULT_TIMEOUT_MS, log = () => {}, getInitialValues } = {}) {
+  if (device?.controller?.protocol !== "bacnet") return { handled: false };
+
+  const bacnetClient = client ?? getClient(timeout);
+  const hasDownlink = objectsOf(device, "downlink").length > 0;
+
+  if (objectsOf(device, "uplink").length > 0) {
+    if (!(await writeUplinkObjects(bacnetClient, device, previousValues, log, getInitialValues))) return { handled: true, ok: false };
+    logDeviceObject(log, device, "uplink");
+  }
+  if (hasDownlink) {
+    if (!(await readDownlinkObjects(bacnetClient, device, previousValues, log, getInitialValues))) return { handled: true, ok: false };
+    logDeviceObject(log, device, "downlink");
+  }
+
+  return { handled: true, ok: true };
+}
+
+// Native BACnet adapter: writes uplink values and creates mapped objects that the BMS does not yet have.
+async function writeUplinkObjects(client, device, previousValues, log, getInitialValues) {
+  const address = controllerAddress(device);
+  const objects = objectsOf(device, "uplink");
+  const results = await Promise.allSettled(
+    objects.map((object) => client.writeProperty(address, objectId(object), PropertyIdentifier.PRESENT_VALUE, [toAppData(object)], {}))
+  );
+
+  const missing = [];
+  let ok = true;
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") return;
+    if (isUnknownObject(result.reason)) {
+      missing.push(objects[index]);
+      return;
+    }
+    ok = false;
+    log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error writing BACnet object ${objects[index].objectName}: ${describeError(result.reason)}`);
+  });
+  if (!ok) return false;
+  if (missing.length > 0 && !(await createAndWriteObjects(client, device, missing, previousValues, log, getInitialValues))) return false;
+
+  log("info", `${device.identity.deviceName} (${protocolLabel(device)}): Wrote uplink BACNet objects: ${objects.map((object) => object.objectName).join(", ")}`, undefined, "up");
+  return true;
+}
+
+// Native BACnet adapter: reads downlink values, creating missing objects once before retrying the read.
+async function readDownlinkObjects(client, device, previousValues, log, getInitialValues, created = false) {
+  const objects = objectsOf(device, "downlink");
+  const request = objects.map((object) => ({
+    objectId: objectId(object),
+    properties: [{ id: PropertyIdentifier.PRESENT_VALUE, index: ARRAY_ALL }]
+  }));
+
+  // Native BACnet adapter: retries once after creating missing objects so downlink decisions use their initialized BMS values.
+  const createThenRead = async (missingObjects) => {
+    if (created || !(await createAndWriteObjects(client, device, missingObjects, previousValues, log, getInitialValues))) return false;
+    return readDownlinkObjects(client, device, previousValues, log, getInitialValues, true);
+  };
+
+  let result;
+  try {
+    result = await client.readPropertyMultiple(controllerAddress(device), request);
+  } catch (error) {
+    if (isUnknownObject(error)) return createThenRead(objects);
+    log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error reading BACnet objects: ${describeError(error)}`);
+    return false;
+  }
+
+  let ok = true;
+  const missing = [];
+  for (const read of result?.values ?? []) {
+    const object = objects.find((candidate) => candidate.objectType === read.objectId.type && candidate.instanceNum === read.objectId.instance);
+    const first = read.values?.[0]?.value?.[0];
+    if (!object || !first) continue;
+    if (first.type === ApplicationTag.ERROR) {
+      if (isUnknownObject(first.value)) {
+        missing.push(object);
+        continue;
+      }
+      ok = false;
+      log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error reading BACnet object ${object.objectName}: ${describeBacnetCode(first.value?.errorClass, first.value?.errorCode)}`);
+      continue;
+    }
+    object.value = object.objectType === ObjectType.ANALOG_VALUE ? Number(first.value) : first.value;
+  }
+  if (missing.length > 0) {
+    if (!ok) return false;
+    return createThenRead(missing);
+  }
+  if (ok) {
+    log("info", `${device.identity.deviceName} (${protocolLabel(device)}): Read downlink BACNet objects: ${objects.map((object) => object.objectName).join(", ")}`, undefined, "down");
+  }
+  return ok;
+}
+
+// Native BACnet adapter: creates missing mapped objects and initializes each before continuing.
+async function createAndWriteObjects(client, device, objects, previousValues, log, getInitialValues) {
+  const address = controllerAddress(device);
+  const names = objects.map((object) => object.objectName).join(", ");
+  log("info", `${device.identity.deviceName} (${protocolLabel(device)}): Creating BACnet objects: ${names}`, undefined, "creation");
+
+  const initialValues = objects.some((object) => object.dataDirection === "downlink")
+    ? await getInitialValues?.(device).catch(() => ({})) ?? {}
+    : {};
+
+  // One CreateObject request per object, awaited (ACK) before the next one.
+  for (const object of objects) {
+    try {
+      await createObject(client, address, object, downlinkValue(device, object, previousValues, initialValues));
+    } catch (error) {
+      log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error creating BACnet object ${object.objectName}: ${describeError(error)}`);
+      return false;
+    }
+  }
+  return true;
+}
+
 // Native BACnet adapter: returns the shared UDP client used for controller reads, writes, and discovery.
 function getClient(timeout) {
   if (!sharedClient) {
@@ -99,123 +216,6 @@ function downlinkValue(device, object, previousValues, initialValues = {}) {
   const previous = entry && previousValues?.[device.identity.deviceName]?.bacnet?.objects?.[entry[0]]?.value;
   // A schedule that controls the object wins over the last known value and the profile default.
   return (entry && initialValues[entry[0]]) ?? previous ?? object.value;
-}
-
-// Native BACnet adapter: creates missing mapped objects and initializes each before continuing.
-async function createAndWriteObjects(client, device, objects, previousValues, log, getInitialValues) {
-  const address = controllerAddress(device);
-  const names = objects.map((object) => object.objectName).join(", ");
-  log("info", `${device.identity.deviceName} (${protocolLabel(device)}): Creating BACnet objects: ${names}`, undefined, "creation");
-
-  const initialValues = objects.some((object) => object.dataDirection === "downlink")
-    ? await getInitialValues?.(device).catch(() => ({})) ?? {}
-    : {};
-
-  // One CreateObject request per object, awaited (ACK) before the next one.
-  for (const object of objects) {
-    try {
-      await createObject(client, address, object, downlinkValue(device, object, previousValues, initialValues));
-    } catch (error) {
-      log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error creating BACnet object ${object.objectName}: ${describeError(error)}`);
-      return false;
-    }
-  }
-  return true;
-}
-
-// Native BACnet adapter: writes uplink values and creates mapped objects that the BMS does not yet have.
-async function writeUplinkObjects(client, device, previousValues, log, getInitialValues) {
-  const address = controllerAddress(device);
-  const objects = objectsOf(device, "uplink");
-  const results = await Promise.allSettled(
-    objects.map((object) => client.writeProperty(address, objectId(object), PropertyIdentifier.PRESENT_VALUE, [toAppData(object)], {}))
-  );
-
-  const missing = [];
-  let ok = true;
-  results.forEach((result, index) => {
-    if (result.status === "fulfilled") return;
-    if (isUnknownObject(result.reason)) {
-      missing.push(objects[index]);
-      return;
-    }
-    ok = false;
-    log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error writing BACnet object ${objects[index].objectName}: ${describeError(result.reason)}`);
-  });
-  if (!ok) return false;
-  if (missing.length > 0 && !(await createAndWriteObjects(client, device, missing, previousValues, log, getInitialValues))) return false;
-
-  log("info", `${device.identity.deviceName} (${protocolLabel(device)}): Wrote uplink BACNet objects: ${objects.map((object) => object.objectName).join(", ")}`, undefined, "up");
-  return true;
-}
-
-// Native BACnet adapter: reads downlink values, creating missing objects once before retrying the read.
-async function readDownlinkObjects(client, device, previousValues, log, getInitialValues, created = false) {
-  const objects = objectsOf(device, "downlink");
-  const request = objects.map((object) => ({
-    objectId: objectId(object),
-    properties: [{ id: PropertyIdentifier.PRESENT_VALUE, index: ARRAY_ALL }]
-  }));
-
-  // Native BACnet adapter: retries once after creating missing objects so downlink decisions use their initialized BMS values.
-  const createThenRead = async (missingObjects) => {
-    if (created || !(await createAndWriteObjects(client, device, missingObjects, previousValues, log, getInitialValues))) return false;
-    return readDownlinkObjects(client, device, previousValues, log, getInitialValues, true);
-  };
-
-  let result;
-  try {
-    result = await client.readPropertyMultiple(controllerAddress(device), request);
-  } catch (error) {
-    if (isUnknownObject(error)) return createThenRead(objects);
-    log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error reading BACnet objects: ${describeError(error)}`);
-    return false;
-  }
-
-  let ok = true;
-  const missing = [];
-  for (const read of result?.values ?? []) {
-    const object = objects.find((candidate) => candidate.objectType === read.objectId.type && candidate.instanceNum === read.objectId.instance);
-    const first = read.values?.[0]?.value?.[0];
-    if (!object || !first) continue;
-    if (first.type === ApplicationTag.ERROR) {
-      if (isUnknownObject(first.value)) {
-        missing.push(object);
-        continue;
-      }
-      ok = false;
-      log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error reading BACnet object ${object.objectName}: ${describeBacnetCode(first.value?.errorClass, first.value?.errorCode)}`);
-      continue;
-    }
-    object.value = object.objectType === ObjectType.ANALOG_VALUE ? Number(first.value) : first.value;
-  }
-  if (missing.length > 0) {
-    if (!ok) return false;
-    return createThenRead(missing);
-  }
-  if (ok) {
-    log("info", `${device.identity.deviceName} (${protocolLabel(device)}): Read downlink BACNet objects: ${objects.map((object) => object.objectName).join(", ")}`, undefined, "down");
-  }
-  return ok;
-}
-
-/** Native BACnet adapter: writes uplink objects, then reads downlink values into device.bacnet.objects[*].value. */
-async function processBacnet(device, { client, previousValues = {}, timeout = DEFAULT_TIMEOUT_MS, log = () => {}, getInitialValues } = {}) {
-  if (device?.controller?.protocol !== "bacnet") return { handled: false };
-
-  const bacnetClient = client ?? getClient(timeout);
-  const hasDownlink = objectsOf(device, "downlink").length > 0;
-
-  if (objectsOf(device, "uplink").length > 0) {
-    if (!(await writeUplinkObjects(bacnetClient, device, previousValues, log, getInitialValues))) return { handled: true, ok: false };
-    logDeviceObject(log, device, "uplink");
-  }
-  if (hasDownlink) {
-    if (!(await readDownlinkObjects(bacnetClient, device, previousValues, log, getInitialValues))) return { handled: true, ok: false };
-    logDeviceObject(log, device, "downlink");
-  }
-
-  return { handled: true, ok: true };
 }
 
 module.exports = { processBacnet, getClient, describeError, isUnknownObject };

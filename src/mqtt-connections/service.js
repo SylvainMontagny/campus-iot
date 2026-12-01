@@ -1,6 +1,6 @@
 const mqtt = require("mqtt");
 const net = require("node:net");
-const { processRestApiBacnet } = require("../bms-connections/adapters/distech-rest/device-communication");
+const { processRestApiBacnet } = require("../bms-connections/adapters/distech-api/device-communication");
 const { processBacnet } = require("../bms-connections/adapters/bacnet/device-communication");
 const { prepareDownlink, protocolLabel } = require("../lorawan-to-bacnet/downlink");
 const { createLogService } = require("../logs/service");
