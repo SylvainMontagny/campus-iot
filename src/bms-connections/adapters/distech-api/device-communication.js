@@ -38,74 +38,96 @@ async function processRestApiBacnet(device, { httpClient = defaultHttpClient, pr
   const objects = Object.values(device.bacnet.objects);
 
   if (objects.some((object) => object.dataDirection === "uplink")) {
-    if (!(await runStream(device, "uplink", ctx))) return { handled: true, ok: false };
+    if (!(await writeUplinkObjects(device, ctx))) return { handled: true, ok: false };
     logDeviceObject(log, device, "uplink");
   }
   if (objects.some((object) => object.dataDirection === "downlink")) {
-    if (!(await runStream(device, "downlink", ctx))) return { handled: true, ok: false };
+    if (!(await readDownlinkObjects(device, ctx))) return { handled: true, ok: false };
     logDeviceObject(log, device, "downlink");
   }
 
   return { handled: true, ok: true };
 }
 
-// Distech REST adapter: runs one uplink-write or downlink-read phase, creating missing BACnet objects if needed.
-async function runStream(device, dataDirection, ctx) {
-  const { httpClient, previousValues, timeout, log, getInitialValues } = ctx;
+// Distech REST adapter: writes uplink values, creating and initializing objects when needed.
+async function writeUplinkObjects(device, ctx) {
+  const { httpClient, timeout, log } = ctx;
   const name = device.identity.deviceName;
-
-  const request = buildReadWriteRequest(device, dataDirection, timeout);
+  const request = buildReadWriteRequest(device, "uplink", timeout);
   const response = await send(httpClient, request);
 
   if (response.status !== 200) {
-    log("error", `${name} (${protocolLabel(device)}, ${dataDirection}): ${describeFailure(response, request.url)}`);
+    log("error", `${name} (${protocolLabel(device)}, uplink): ${describeFailure(response, request.url)}`);
     return false;
   }
 
   if (response.data.includes("Unknown Object")) {
-    const allNames = Object.values(device.bacnet.objects).map((object) => object.objectName).join(", ");
-    log("info", `${name} (${protocolLabel(device)}, ${dataDirection}): Creating BACnet objects: ${allNames}`, undefined, "creation");
-    const created = await send(httpClient, buildCreateRequest(device, timeout));
-    if (created.status !== 200) {
-      log("error", `${name} (${protocolLabel(device)}): Object creation failed: ${describeFailure(created, request.url)}`);
-      return false;
-    }
-    const initialValues = await getInitialValues?.(device).catch(() => ({})) ?? {};
-    const written = await send(httpClient, buildWriteValuesRequest(device, previousValues, timeout, initialValues));
-    if (written.status !== 200) {
-      log("error", `${name} (${protocolLabel(device)}): Writing values after creation failed: ${describeFailure(written, request.url)}`);
-      return false;
-    }
-    if (dataDirection !== "downlink") return true;
-
-    // Read the objects again so the downlink decision uses the values that were just written.
-    const reread = await send(httpClient, request);
-    if (reread.status !== 200 || reread.data.includes("Unknown Object")) {
-      log("error", `${name} (${protocolLabel(device)}, ${dataDirection}): Reading the created objects failed: ${describeFailure(reread, request.url)}`);
-      return false;
-    }
-    try {
-      storeDownlinkValues(device, reread.data);
-    } catch (error) {
-      log("error", `${name} (${protocolLabel(device)}): Invalid downlink response: ${error.message}`);
-      return false;
-    }
-    return true;
+    return createAndWriteObjects(device, "uplink", ctx, request.url);
   }
 
-  if (dataDirection === "downlink") {
-    try {
-      storeDownlinkValues(device, response.data);
-    } catch (error) {
-      log("error", `${name} (${protocolLabel(device)}): Invalid downlink response: ${error.message}`);
-      return false;
-    }
-  }
   const names = Object.values(device.bacnet.objects)
-    .filter((object) => object.dataDirection === dataDirection)
+    .filter((object) => object.dataDirection === "uplink")
     .map((object) => object.objectName)
     .join(", ");
-  log("info", `${name} (${protocolLabel(device)}): ${dataDirection === "uplink" ? "Wrote uplink BACNet objects" : "Read downlink BACNet objects"}: ${names}`, undefined, dataDirection === "uplink" ? "up" : "down");
+  log("info", `${name} (${protocolLabel(device)}): Wrote uplink BACNet objects: ${names}`, undefined, "up");
+  return true;
+}
+
+// Distech REST adapter: reads downlink values, rereading after creating missing objects.
+async function readDownlinkObjects(device, ctx) {
+  const { httpClient, timeout, log } = ctx;
+  const name = device.identity.deviceName;
+  const request = buildReadWriteRequest(device, "downlink", timeout);
+  let response = await send(httpClient, request);
+
+  if (response.status !== 200) {
+    log("error", `${name} (${protocolLabel(device)}, downlink): ${describeFailure(response, request.url)}`);
+    return false;
+  }
+
+  const needsCreation = response.data.includes("Unknown Object");
+  if (needsCreation) {
+    if (!(await createAndWriteObjects(device, "downlink", ctx, request.url))) return false;
+    response = await send(httpClient, request);
+    if (response.status !== 200 || response.data.includes("Unknown Object")) {
+      log("error", `${name} (${protocolLabel(device)}, downlink): Reading the created objects failed: ${describeFailure(response, request.url)}`);
+      return false;
+    }
+  }
+
+  try {
+    storeDownlinkValues(device, response.data);
+  } catch (error) {
+    log("error", `${name} (${protocolLabel(device)}): Invalid downlink response: ${error.message}`);
+    return false;
+  }
+  if (needsCreation) return true;
+
+  const names = Object.values(device.bacnet.objects)
+    .filter((object) => object.dataDirection === "downlink")
+    .map((object) => object.objectName)
+    .join(", ");
+  log("info", `${name} (${protocolLabel(device)}): Read downlink BACNet objects: ${names}`, undefined, "down");
+  return true;
+}
+
+// Distech REST adapter: creates and initializes the device's BACnet objects.
+async function createAndWriteObjects(device, dataDirection, ctx, requestUrl) {
+  const { httpClient, previousValues, timeout, log, getInitialValues } = ctx;
+  const name = device.identity.deviceName;
+  const allNames = Object.values(device.bacnet.objects).map((object) => object.objectName).join(", ");
+  log("info", `${name} (${protocolLabel(device)}, ${dataDirection}): Creating BACnet objects: ${allNames}`, undefined, "creation");
+  const created = await send(httpClient, buildCreateRequest(device, timeout));
+  if (created.status !== 200) {
+    log("error", `${name} (${protocolLabel(device)}): Object creation failed: ${describeFailure(created, requestUrl)}`);
+    return false;
+  }
+  const initialValues = await getInitialValues?.(device).catch(() => ({})) ?? {};
+  const written = await send(httpClient, buildWriteValuesRequest(device, previousValues, timeout, initialValues));
+  if (written.status !== 200) {
+    log("error", `${name} (${protocolLabel(device)}): Writing values after creation failed: ${describeFailure(written, requestUrl)}`);
+    return false;
+  }
   return true;
 }
 
