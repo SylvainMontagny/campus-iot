@@ -74,7 +74,7 @@ async function writeUplinkObjects(device, ctx) {
 }
 
 // Distech REST adapter: reads downlink values, rereading after creating missing objects.
-async function readDownlinkObjects(device, ctx) {
+async function readDownlinkObjects(device, ctx, strict = false) {
   const { httpClient, timeout, log } = ctx;
   const name = device.identity.deviceName;
   const request = buildReadWriteRequest(device, "downlink", timeout);
@@ -87,6 +87,10 @@ async function readDownlinkObjects(device, ctx) {
 
   const needsCreation = response.data.includes("Unknown Object");
   if (needsCreation) {
+    if (strict) {
+      log("error", `${name} (${protocolLabel(device)}): BACnet objects are missing`);
+      return false;
+    }
     if (!(await createAndWriteObjects(device, "downlink", ctx, request.url))) return false;
     response = await send(httpClient, request);
     if (response.status !== 200 || response.data.includes("Unknown Object")) {
@@ -96,7 +100,7 @@ async function readDownlinkObjects(device, ctx) {
   }
 
   try {
-    storeDownlinkValues(device, response.data);
+    storeDownlinkValues(device, response.data, strict);
   } catch (error) {
     log("error", `${name} (${protocolLabel(device)}): Invalid downlink response: ${error.message}`);
     return false;
@@ -217,15 +221,29 @@ function describeFailure(response, url) {
 }
 
 // Distech REST adapter: copies values returned by the BMS into the device's mapped downlink objects.
-function storeDownlinkValues(device, payload) {
+function storeDownlinkValues(device, payload, strict = false) {
   const parsed = JSON.parse(payload);
+  const received = new Set();
   for (const result of parsed.results ?? []) {
     for (const object of Object.values(device.bacnet.objects)) {
       if (result.type !== object.objectType || result.instance !== object.instanceNum) continue;
+      if (strict && (result.value === undefined || result.value === null || !Number.isFinite(Number(result.value)))) {
+        throw new Error(`Invalid value for ${object.objectName}`);
+      }
       if (object.objectType === "analogValue") object.value = Number(result.value);
       else if (object.objectType === "binaryValue") object.value = result.value;
+      received.add(object);
     }
   }
+  if (strict && received.size !== Object.keys(device.bacnet.objects).length) throw new Error("Incomplete BACnet read response");
 }
 
-module.exports = { processRestApiBacnet, buildReadWriteRequest, buildCreateRequest, buildWriteValuesRequest };
+async function readPollingDownlinks(device, { httpClient = defaultHttpClient, timeout = DEFAULT_TIMEOUT_MS, log = () => {} } = {}) {
+  if (device.controller.model !== "distechControlsV2") {
+    log("error", `${device.identity.deviceName}: Unknown controller model: ${device.controller.model}`);
+    return false;
+  }
+  return readDownlinkObjects(device, { httpClient, timeout, log }, true);
+}
+
+module.exports = { processRestApiBacnet, buildReadWriteRequest, buildCreateRequest, buildWriteValuesRequest, readPollingDownlinks };

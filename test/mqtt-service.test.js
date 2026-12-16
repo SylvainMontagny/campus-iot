@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const { createMqttService } = require("../src/mqtt-connections/service");
 const { extractPayloadCatalogEntry, mapIncomingPacket } = require("../src/lorawan-to-bacnet/payload-mapping");
+const { prepareDownlink } = require("../src/lorawan-to-bacnet/downlink");
 
 function makeDeviceProfiles() {
   return {
@@ -316,4 +317,67 @@ test("logs one transmit time when no downlink is scheduled for either BMS protoc
 test("requires broker server, valid port, and topic", () => {
   const service = createMqttService({ getDeviceProfiles: async () => ({}) });
   assert.throws(() => service.connect({ server: "broker.local", port: 0, topic: "#" }), /valid port/);
+});
+
+test("encodes confirmed status from the triggering strategy for each network server", () => {
+  const strategies = [
+    ["onChangeOfThisValue", true],
+    ["onChangeOfThisValueWithinRange", true],
+    ["compareToUplinkObject", false],
+    ["compareToUplinkObjectWithinRange", false]
+  ];
+  for (const [strategy, confirmed] of strategies) {
+    for (const server of ["tts", "ttn", "chirpstack", "actility"]) {
+      const device = {
+        identity: { deviceName: "valve-1", devEUI: "A1B2" },
+        controller: { protocol: "bacnet" },
+        lorawan: { networkServer: server, flushDownlinkQueue: true, actility: { driver: { pId: "p", mId: "m", ver: "v" } } },
+        mqtt: { topicDownlink: "device/down" },
+        bacnet: { objects: {
+          measured: { dataDirection: "uplink", value: 10 },
+          setpoint: { dataDirection: "downlink", value: 20, lorawanPayloadName: "set", downlinkPort: 3, downlinkPortPriority: "high", downlinkStrategy: strategy, uplinkToCompareWith: "measured", range: [-1, 1] }
+        } }
+      };
+      const previous = structuredClone(device);
+      previous.bacnet.objects.setpoint.value = 10;
+      const message = prepareDownlink(device, { "valve-1": previous });
+      if (server === "tts" || server === "ttn") {
+        assert.deepEqual(message, {
+          topic: "device/down/replace",
+          payload: { downlinks: [{ f_port: 3, decoded_payload: { set: 20 }, priority: "NORMAL", confirmed }] }
+        }, `${server}: ${strategy}`);
+      } else if (server === "chirpstack") {
+        assert.deepEqual(message, {
+          topic: "device/down",
+          payload: { devEui: "A1B2", confirmed, fPort: 3, object: { set: 20 } }
+        }, `${server}: ${strategy}`);
+      } else {
+        assert.deepEqual(message, {
+          topic: "device/down",
+          payload: { DevEUI_downlink: { DevEUI: "A1B2", FPort: 3, payload: { set: 20 }, Confirmed: confirmed ? "1" : "0", FlushDownlinkQueue: "1", DriverCfg: { app: { pId: "p", mId: "m", ver: "v" } } } }
+        }, `${server}: ${strategy}`);
+      }
+    }
+  }
+});
+
+test("uses the selected trigger's strategy when a port combines different strategies", () => {
+  for (const [priorityStrategy, expected] of [["compareToUplinkObject", false], ["onChangeOfThisValue", true]]) {
+    const otherStrategy = expected ? "compareToUplinkObject" : "onChangeOfThisValue";
+    const device = {
+      identity: { deviceName: "valve-1" }, controller: { protocol: "bacnet" },
+      lorawan: { networkServer: "tts" }, mqtt: { topicDownlink: "device/down" },
+      bacnet: { objects: {
+        measured: { dataDirection: "uplink", value: 10 },
+        other: { dataDirection: "downlink", value: 20, downlinkPort: 1, downlinkPortPriority: "low", downlinkStrategy: otherStrategy, uplinkToCompareWith: "measured" },
+        selected: { dataDirection: "downlink", value: 20, downlinkPort: 1, downlinkPortPriority: "high", downlinkStrategy: priorityStrategy, uplinkToCompareWith: "measured" }
+      } }
+    };
+    const previous = structuredClone(device);
+    previous.bacnet.objects.other.value = 10;
+    previous.bacnet.objects.selected.value = 10;
+    const downlink = prepareDownlink(device, { "valve-1": previous }).payload.downlinks[0];
+    assert.equal(downlink.confirmed, expected);
+    assert.deepEqual(downlink.decoded_payload, { other: 20, selected: 20 });
+  }
 });

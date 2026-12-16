@@ -61,3 +61,21 @@ test("new BACnet objects render empty half-width payload and object name fields"
   assert.match(html, /class="field-row field-half"><label class="field"><span>LoRaWAN payload name<\/span><input[^>]*value=""[^>]*list="lorawan-payload-names-/);
   assert.match(html, /<span>BACnet object name<\/span><input[^>]*value=""/);
 });
+
+test("device profile message logs render the class C downlink option", () => {
+  const { context, container } = createEditorContext();
+  vm.runInContext(`
+    state.config = {
+      connections: {}, deviceConnections: {},
+      deviceProfiles: {
+        sensor: {
+          identity: {}, controller: { debug: ["classCDownlink"] }, lorawan: { class: "C", networkServer: "tts" },
+          bacnet: { objects: {}, offsetAV: 0, offsetBV: 0, instanceRangeAV: 10, instanceRangeBV: 0 }
+        }
+      }
+    };
+    state.selectedDevice = "sensor";
+    renderDevice();
+  `, context);
+  assert.match(container.innerHTML, /data-debug="classCDownlink" checked><span>Class C downlink<\/span>/);
+});

@@ -53,7 +53,7 @@ async function writeUplinkObjects(client, device, previousValues, log, getInitia
 }
 
 // Native BACnet adapter: reads downlink values, creating missing objects once before retrying the read.
-async function readDownlinkObjects(client, device, previousValues, log, getInitialValues, created = false) {
+async function readDownlinkObjects(client, device, previousValues, log, getInitialValues, created = false, strict = false) {
   const objects = objectsOf(device, "downlink");
   const request = objects.map((object) => ({
     objectId: objectId(object),
@@ -62,6 +62,10 @@ async function readDownlinkObjects(client, device, previousValues, log, getIniti
 
   // Native BACnet adapter: retries once after creating missing objects so downlink decisions use their initialized BMS values.
   const createThenRead = async (missingObjects) => {
+    if (strict) {
+      log("error", `${device.identity.deviceName} (${protocolLabel(device)}): BACnet objects are missing`);
+      return false;
+    }
     if (created || !(await createAndWriteObjects(client, device, missingObjects, previousValues, log, getInitialValues))) return false;
     return readDownlinkObjects(client, device, previousValues, log, getInitialValues, true);
   };
@@ -77,10 +81,12 @@ async function readDownlinkObjects(client, device, previousValues, log, getIniti
 
   let ok = true;
   const missing = [];
+  const received = new Set();
   for (const read of result?.values ?? []) {
     const object = objects.find((candidate) => candidate.objectType === read.objectId.type && candidate.instanceNum === read.objectId.instance);
     const first = read.values?.[0]?.value?.[0];
     if (!object || !first) continue;
+    received.add(object);
     if (first.type === ApplicationTag.ERROR) {
       if (isUnknownObject(first.value)) {
         missing.push(object);
@@ -90,7 +96,16 @@ async function readDownlinkObjects(client, device, previousValues, log, getIniti
       log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Error reading BACnet object ${object.objectName}: ${describeBacnetCode(first.value?.errorClass, first.value?.errorCode)}`);
       continue;
     }
+    if (strict && (first.value === undefined || first.value === null || !Number.isFinite(Number(first.value)))) {
+      ok = false;
+      log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Invalid value for BACnet object ${object.objectName}`);
+      continue;
+    }
     object.value = object.objectType === ObjectType.ANALOG_VALUE ? Number(first.value) : first.value;
+  }
+  if (strict && received.size !== objects.length) {
+    log("error", `${device.identity.deviceName} (${protocolLabel(device)}): Incomplete BACnet read response`);
+    return false;
   }
   if (missing.length > 0) {
     if (!ok) return false;
@@ -218,4 +233,8 @@ function downlinkValue(device, object, previousValues, initialValues = {}) {
   return (entry && initialValues[entry[0]]) ?? previous ?? object.value;
 }
 
-module.exports = { processBacnet, getClient, describeError, isUnknownObject };
+async function readPollingDownlinks(device, { client, timeout = DEFAULT_TIMEOUT_MS, log = () => {} } = {}) {
+  return readDownlinkObjects(client ?? getClient(timeout), device, {}, log, undefined, false, true);
+}
+
+module.exports = { processBacnet, getClient, describeError, isUnknownObject, readPollingDownlinks };

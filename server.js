@@ -1,7 +1,6 @@
 const express = require("express");
 const crypto = require("node:crypto");
 const path = require("node:path");
-const { isDeepStrictEqual } = require("node:util");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
 const { validateConfig } = require("./src/config/validation");
 const {
@@ -424,12 +423,8 @@ app.put("/api/config", async (request, response, next) => {
 
     const previousDeviceProfiles = (await readConfig()).deviceProfiles;
     await writeConfig(config);
-    // previousValues is keyed by device name, so every device of a changed type is cleared.
-    for (const deviceProfile of new Set([...Object.keys(previousDeviceProfiles), ...Object.keys(config.deviceProfiles)])) {
-      if (!isDeepStrictEqual(previousDeviceProfiles[deviceProfile], config.deviceProfiles[deviceProfile])) {
-        mqttService.clearPreviousValues(deviceProfile);
-      }
-    }
+    mqttService.updateProfileCache(previousDeviceProfiles, config.deviceProfiles);
+    mqttService.updateClassCPolling(config.deviceProfiles);
     const warnings = zonesSchedules === undefined ? [] : findDuplicateIcalUrls(zonesSchedules.zones);
     if (zonesSchedules !== undefined) {
       await writeZonesSchedules(zonesSchedules);
@@ -463,6 +458,11 @@ if (require.main === module) {
       if (settings.autoConnect === true) mqttService.connect(settings);
     } catch (error) {
       console.error(`MQTT auto-connect failed: ${error.message}`);
+    }
+    try {
+      mqttService.updateClassCPolling((await readConfig()).deviceProfiles);
+    } catch (error) {
+      console.error(`Class C polling start failed: ${error.message}`);
     }
     try {
       await startZonesSchedules(await readZonesSchedules(), await readConfig());

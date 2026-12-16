@@ -69,7 +69,7 @@ function describeTrigger(device, objects, previousObjects, objectName) {
 }
 
 // Network-server adapter: encodes mapped downlink values into the configured server's MQTT message format.
-function buildMessage(device, downlinkPort, payload, log) {
+function buildMessage(device, downlinkPort, payload, confirmed, log) {
   const objects = device.bacnet.objects;
   const remapped = {};
   for (const [objectName, value] of Object.entries(payload)) {
@@ -84,7 +84,7 @@ function buildMessage(device, downlinkPort, payload, log) {
   if (networkServer === "tts") {
     return {
       topic: topic + (flushDownlinkQueue ? "/replace" : "/push"),
-      payload: { downlinks: [{ f_port: downlinkPort, decoded_payload: remapped, priority: "NORMAL" }] }
+      payload: { downlinks: [{ f_port: downlinkPort, decoded_payload: remapped, priority: "NORMAL", confirmed }] }
     };
   }
   if (networkServer === "chirpstack") {
@@ -93,7 +93,7 @@ function buildMessage(device, downlinkPort, payload, log) {
     }
     return {
       topic,
-      payload: { devEui: device.identity.devEUI, confirmed: false, fPort: downlinkPort, object: remapped }
+      payload: { devEui: device.identity.devEUI, confirmed, fPort: downlinkPort, object: remapped }
     };
   }
   if (networkServer === "actility") {
@@ -105,6 +105,7 @@ function buildMessage(device, downlinkPort, payload, log) {
           DevEUI: device.identity.devEUI,
           FPort: downlinkPort,
           payload: remapped,
+          Confirmed: confirmed ? "1" : "0",
           FlushDownlinkQueue: String(+Boolean(flushDownlinkQueue)),
           DriverCfg: { app: { pId: driver.pId, mId: driver.mId, ver: driver.ver } }
         }
@@ -118,7 +119,7 @@ function buildMessage(device, downlinkPort, payload, log) {
  * Downlink coordinator: prepares an MQTT message when a configured strategy triggers.
  * Updates previousValues[deviceName] with the values that are sent.
  */
-function prepareDownlink(device, previousValues, log = () => {}) {
+function prepareDownlink(device, previousValues, log = () => {}, allowedStrategies) {
   const name = device.identity.deviceName;
   const objects = device.bacnet.objects;
   previousValues[name] ||= structuredClone(device);
@@ -127,7 +128,8 @@ function prepareDownlink(device, previousValues, log = () => {}) {
   let highPriority = null;
   let lowPriority = null;
   for (const [objectName, object] of Object.entries(objects)) {
-    if (object.dataDirection !== "downlink" || !shouldTriggerDownlink(objects, previousObjects, objectName, object)) continue;
+    if (object.dataDirection !== "downlink" || (allowedStrategies && !allowedStrategies.has(object.downlinkStrategy))
+      || !shouldTriggerDownlink(objects, previousObjects, objectName, object)) continue;
     if (object.downlinkPortPriority === "high") {
       highPriority = objectName;
       break;
@@ -151,7 +153,8 @@ function prepareDownlink(device, previousValues, log = () => {}) {
     if (previousObjects[objectName]) previousObjects[objectName].value = value;
   }
 
-  return buildMessage(device, downlinkPort, payload, log);
+  const confirmed = ["onChangeOfThisValue", "onChangeOfThisValueWithinRange"].includes(objects[triggerName].downlinkStrategy);
+  return buildMessage(device, downlinkPort, payload, confirmed, log);
 }
 
 module.exports = { prepareDownlink, protocolLabel };
