@@ -47,11 +47,11 @@ test("scheduleAV instances must not overlap the analog value range of a device p
   data.icalToScheduleConf.scheduleAVInstanceOffset = 10010;
   const errors = validateZonesSchedules(data, { deviceProfiles: profiles, connections });
   assert.equal(errors.length, 1);
-  assert.match(errors[0].message, /scheduleAV instances 10010 to 10019 .*overlap the analog value range 10000 to 10109/);
+  assert.match(errors[0].message, /scheduleAV instances 10010 to 10019 .*overlap the analog value range 10000 to 10099/);
 
-  data.icalToScheduleConf.scheduleAVInstanceOffset = 10109;
+  data.icalToScheduleConf.scheduleAVInstanceOffset = 10099;
   assert.equal(validateZonesSchedules(data, { deviceProfiles: profiles, connections }).length, 1);
-  data.icalToScheduleConf.scheduleAVInstanceOffset = 10110;
+  data.icalToScheduleConf.scheduleAVInstanceOffset = 10100;
   assert.deepEqual(validateZonesSchedules(data, { deviceProfiles: profiles, connections }), []);
   // the zone itself only uses 10005 but the whole range 10001-10010 is reserved
   data.icalToScheduleConf.scheduleAVInstanceOffset = 10001;
@@ -62,6 +62,18 @@ test("scheduleAV instances must not overlap the analog value range of a device p
   assert.deepEqual(validateZonesSchedules(data, { deviceProfiles: profiles, connections }), []);
   data.icalToScheduleConf.scheduleAVInstanceOffset = 9991;
   assert.equal(validateZonesSchedules(data, { deviceProfiles: profiles, connections }).length, 1);
+});
+
+test("a profile with zero devices reserves no automatic scheduleAV range", () => {
+  const data = makeData();
+  data.icalToScheduleConf.scheduleInstanceRange = [0, 9];
+  data.icalToScheduleConf.scheduleAVInstanceOffset = 10000;
+  const profiles = {
+    valve: { ...deviceProfiles.valve, identity: { maxDevNum: 0 }, bacnet: { offsetAV: 10005, instanceRangeAV: 10, objects: { setpoint: { dataDirection: "downlink", assignementMode: "auto" } } } }
+  };
+  const errors = validateZonesSchedules(data, { deviceProfiles: profiles, connections });
+  assert.ok(errors.some((error) => error.path.endsWith("deviceNums")));
+  assert.ok(!errors.some((error) => error.message.includes("overlap the analog value range")));
 });
 
 test("scheduleAV instances must not use a manual analog value instance, and native BMS zones have no scheduleAV", () => {
@@ -89,11 +101,17 @@ test("a complete zone configuration is valid", () => {
   assert.deepEqual(validateZonesSchedules(makeData(), { deviceProfiles, connections }), []);
 });
 
-test("zone device numbers may include zero but not negative numbers", () => {
-  const data = makeData({ devices: { valve: { deviceNums: [0, 1], AVToBindName: "setpoint" } } });
+test("zone device numbers range from zero to one below the device count", () => {
+  const data = makeData({ devices: { valve: { deviceNums: [0, 9], AVToBindName: "setpoint" } } });
   assert.deepEqual(validateZonesSchedules(data, { deviceProfiles, connections }), []);
-  data.zones[0].devices.valve.deviceNums = [-1];
-  assert.match(validateZonesSchedules(data, { deviceProfiles, connections })[0].message, /from 0 to 10/);
+  for (const number of [-1, 10]) {
+    data.zones[0].devices.valve.deviceNums = [number];
+    assert.match(validateZonesSchedules(data, { deviceProfiles, connections })[0].message, /from 0 to 9/);
+  }
+  const profiles = structuredClone(deviceProfiles);
+  profiles.valve.identity.maxDevNum = 0;
+  data.zones[0].devices.valve.deviceNums = [0];
+  assert.match(validateZonesSchedules(data, { deviceProfiles: profiles, connections })[0].message, /does not allow any device numbers/);
 });
 
 test("a missing BMS connection of the devices names the zone in a standalone message", () => {

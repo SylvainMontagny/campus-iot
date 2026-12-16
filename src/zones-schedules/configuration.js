@@ -216,8 +216,9 @@ function validateZonesSchedules(data, { deviceProfiles = {}, connections = {} } 
 
       const numbers = device?.deviceNums;
       const maxDevNum = definition.identity?.maxDevNum;
-      if (!Array.isArray(numbers) || !numbers.length || !numbers.every((n) => Number.isInteger(n) && n >= 0 && n <= maxDevNum)) {
-        errors.push(issue(`Device numbers must be whole numbers from 0 to ${maxDevNum}`, `${devicePath}.deviceNums`));
+      if (!Array.isArray(numbers) || !numbers.length || !numbers.every((n) => Number.isInteger(n) && n >= 0 && n < maxDevNum)) {
+        const message = maxDevNum === 0 ? "This device profile does not allow any device numbers" : `Device numbers must be whole numbers from 0 to ${maxDevNum - 1}`;
+        errors.push(issue(message, `${devicePath}.deviceNums`));
         continue;
       }
       usedNumbers[profileName] = (usedNumbers[profileName] || []).concat(numbers);
@@ -255,8 +256,8 @@ function scheduleAvOverlaps(zones, { min, max, offset, deviceProfiles, connectio
     const maxDevNum = definition?.identity?.maxDevNum;
     if (Number.isFinite(bacnet.offsetAV) && Number.isFinite(range) && Number.isFinite(maxDevNum)) {
       const start = bacnet.offsetAV;
-      const end = bacnet.offsetAV + range * (maxDevNum + 1);
-      if (hasOverlap(start, end)) {
+      const end = bacnet.offsetAV + range * maxDevNum;
+      if (end > start && hasOverlap(start, end)) {
         errors.push(issue(`The scheduleAV instances ${first} to ${last} (First scheduleAV instance number + schedule instance range) overlap the analog value range ${start} to ${end - 1} of device profile '${profileName}'`, path, { standalone: true }));
       }
     }

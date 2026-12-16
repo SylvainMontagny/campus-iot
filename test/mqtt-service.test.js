@@ -125,6 +125,55 @@ test("maps device number zero for each network server and both BACnet object typ
   }
 });
 
+test("enforces the device count at MQTT mapping for every network server", () => {
+  const profiles = makeDeviceProfiles();
+  profiles.sensor.identity.maxDevNum = 10;
+  const decoded = { decoded: { temperature: 21 } };
+  const packets = [
+    ["tts", (name) => ({ end_device_ids: { device_id: name }, uplink_message: { decoded_payload: decoded } })],
+    ["chirpstack", (name) => ({ deviceInfo: { deviceName: name }, object: decoded })],
+    ["actility", (name) => ({ DevEUI_uplink: { CustomerData: { name }, payload: decoded } })]
+  ];
+  for (const [network, packet] of packets) {
+    profiles.sensor.lorawan.networkServer = network;
+    for (const number of [0, 9]) {
+      assert.equal(mapIncomingPacket("topic/up", packet(`sensor-${number}`), profiles).device.identity.deviceNum, number);
+    }
+    const result = mapIncomingPacket("topic/up", packet("sensor-10"), profiles);
+    assert.equal(result.error, "Error: Device number is too high (sensor-10)");
+    assert.deepEqual(result.details, { errorType: "deviceName", value: "sensor-10" });
+    profiles.sensor.identity.maxDevNum = 0;
+    assert.equal(mapIncomingPacket("topic/up", packet("sensor-0"), profiles).error, "Error: Device number is too high (sensor-0)");
+    profiles.sensor.identity.maxDevNum = 10;
+  }
+});
+
+test("MQTT reception rejects the first device number outside the configured count", async () => {
+  const fakeClient = new EventEmitter();
+  fakeClient.subscribe = (_topic, callback) => callback(null);
+  fakeClient.end = () => {};
+  const profiles = makeDeviceProfiles();
+  profiles.sensor.identity.maxDevNum = 10;
+  const processed = [];
+  const service = createMqttService({
+    getDeviceProfiles: async () => profiles,
+    clientFactory: () => fakeClient,
+    bacnetHandler: async (device) => { processed.push(device.identity.deviceNum); return { ok: false }; }
+  });
+  service.connect({ server: "broker.local", port: 1883, topic: "#" });
+  fakeClient.emit("connect");
+  for (const number of [9, 10]) {
+    fakeClient.emit("message", "sensor/up", Buffer.from(JSON.stringify({
+      end_device_ids: { device_id: `sensor-${number}` },
+      uplink_message: { decoded_payload: { decoded: { temperature: 21 } } }
+    })));
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(processed, [9]);
+  assert.ok(service.getLogs().some((entry) => entry.message === "Error: Device number is too high (sensor-10)"));
+  service.disconnect();
+});
+
 test("maps ChirpStack and Actility uplinks and ignores non-uplink notifications", () => {
   const deviceProfiles = makeDeviceProfiles();
   deviceProfiles.sensor.lorawan.networkServer = "chirpstack";

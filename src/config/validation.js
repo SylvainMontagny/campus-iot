@@ -54,7 +54,7 @@ function validateConfig(config) {
     }
 
     if (!Number.isInteger(device.identity?.maxDevNum) || device.identity.maxDevNum < 0) {
-      errors.push(issue("Maximum device number must be a non-negative whole number", `${devicePath}.identity.maxDevNum`));
+      errors.push(issue("Maximum number of devices must be a non-negative whole number", `${devicePath}.identity.maxDevNum`));
     }
     if (!IPV4_PATTERN.test(device.controller?.ipAddress || "")) {
       errors.push(issue("Enter a valid BMS IPv4 address", `${devicePath}.controller.ipAddress`));
@@ -129,7 +129,7 @@ function validateConfig(config) {
       const offset = bacnet[`offset${kind}`];
       const range = bacnet[`instanceRange${kind}`];
       const maxDevices = device?.identity?.maxDevNum;
-      return { name, start: offset, end: offset + range * (maxDevices + 1) };
+      return { name, start: offset, end: offset + range * maxDevices };
     }).filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
 
     allocations.sort((left, right) => left.start - right.start);

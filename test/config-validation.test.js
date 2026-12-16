@@ -29,9 +29,23 @@ test("empty default configuration is valid", () => {
   assert.deepEqual(validateConfig(createDefaultConfig()), []);
 });
 
-test("allows a profile containing only device zero", () => {
+test("allows a profile with no devices", () => {
   const config = createDefaultConfig();
   config.deviceProfiles.sensor = configuredDevice();
+  config.deviceProfiles.sensor.identity.maxDevNum = 0;
+  assert.deepEqual(validateConfig(config), []);
+});
+
+test("automatic allocations reserve exactly the configured number of devices", () => {
+  const config = createDefaultConfig();
+  config.deviceProfiles.sensor = configuredDevice();
+  config.deviceProfiles.sensor.identity.maxDevNum = 1;
+  config.deviceProfiles.other = configuredDevice();
+  config.deviceProfiles.other.bacnet.offsetAV = 10;
+  config.deviceProfiles.other.bacnet.offsetBV = 10;
+  assert.deepEqual(validateConfig(config), []);
+  config.deviceProfiles.other.bacnet.offsetAV = 9;
+  assert.ok(validateConfig(config).some((error) => error.message.includes("Analog instance ranges overlap")));
   config.deviceProfiles.sensor.identity.maxDevNum = 0;
   assert.deepEqual(validateConfig(config), []);
 });

@@ -110,10 +110,10 @@ test("custom number updates both range columns immediately, allows zero and reje
 
 test("custom number is checked against the maximum as either input changes", () => {
   const preview = createPreview();
+  preview.input({ value: "9" }, true);
+  assert.equal(preview.text("AV", "custom"), "From 190 to 199");
+  assert.equal(preview.text("BV", "custom"), "From 245 to 249");
   preview.input({ value: "10" }, true);
-  assert.equal(preview.text("AV", "custom"), "From 200 to 209");
-  assert.equal(preview.text("BV", "custom"), "From 250 to 254");
-  preview.input({ value: "11" }, true);
   assert.equal(preview.text("AV", "custom"), "device Number too high");
   assert.equal(preview.text("BV", "custom"), "device Number too high");
   preview.fields["bacnet.instanceRangeBV"].value = "0";
@@ -121,15 +121,16 @@ test("custom number is checked against the maximum as either input changes", () 
   assert.equal(preview.text("BV", "custom"), "device Number too high");
   preview.fields["identity.maxDevNum"].value = "11";
   preview.input({ path: "identity.maxDevNum", value: "11" }, false);
-  assert.equal(preview.text("AV", "custom"), "From 210 to 219");
+  assert.equal(preview.text("AV", "custom"), "From 200 to 209");
   assert.equal(preview.text("BV", "custom"), "No object available");
   preview.fields["identity.maxDevNum"].value = "0";
   preview.input({ path: "identity.maxDevNum", value: "0" }, false);
   assert.equal(preview.text("AV", "custom"), "device Number too high");
   preview.input({ value: "0" }, true);
-  assert.equal(preview.text("AV", "custom"), "From 100 to 109");
+  assert.equal(preview.text("AV", "custom"), "device Number too high");
+  assert.equal(preview.text("AV", 0), "device Number too high");
   preview.fields["identity.maxDevNum"].value = "";
   preview.input({ path: "identity.maxDevNum", value: "" }, false);
-  assert.equal(preview.text("AV", "custom"), "Enter a valid maximum device number");
-  assert.equal(preview.text("BV", "custom"), "Enter a valid maximum device number");
+  assert.equal(preview.text("AV", "custom"), "Enter a valid maximum number of devices");
+  assert.equal(preview.text("BV", "custom"), "Enter a valid maximum number of devices");
 });

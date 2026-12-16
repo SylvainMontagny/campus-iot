@@ -47,6 +47,15 @@ test("includes device zero objects and their zone binding", () => {
   assert.deepEqual(rows[1].controlledBy, { scheduleName: "room1", presentValue: "20" });
 });
 
+test("only includes automatic objects for device numbers below the configured count", () => {
+  const values = [140, 150].map((instance) => ({ type: "analogValue", instance, name: String(instance) }));
+  const rows = buildBmsObjectRows({ deviceProfile: "valve", definition, bmsObjects: { values } });
+  assert.deepEqual(rows.map((row) => row.deviceNum), [4]);
+  const empty = structuredClone(definition);
+  empty.identity.maxDevNum = 0;
+  assert.deepEqual(buildBmsObjectRows({ deviceProfile: "valve", definition: empty, bmsObjects: { values: [{ type: "analogValue", instance: 100 }] } }), []);
+});
+
 test("only the BMS objects of the profile are listed, downlink ones with their schedule present value", () => {
   const rows = build("bms", [2]);
   assert.deepEqual(rows.map((row) => [row.type, row.instance, row.name, row.presentValue, row.direction]), [

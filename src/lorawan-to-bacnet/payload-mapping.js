@@ -115,7 +115,7 @@ function mapIncomingPacket(topic, rawPayload, deviceProfiles) {
   }
 
   const sourceDevice = deviceProfiles[deviceProfile];
-  if (deviceNumber > sourceDevice.identity.maxDevNum) {
+  if (deviceNumber >= sourceDevice.identity.maxDevNum) {
     return {
       error: `Error: Device number is too high (${deviceName})`,
       details: { errorType: "deviceName", value: deviceName }

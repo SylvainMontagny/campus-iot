@@ -387,7 +387,7 @@ function updateInstanceRangeTables() {
   if (!panel) return;
   const customValue = state.instanceRangeDeviceNums[state.selectedDevice] ?? "3";
   const numberOf = (value) => value === "" || value == null ? NaN : Number(value);
-  const maxDeviceNum = numberOf(panel.querySelector('[data-path="identity.maxDevNum"]').value);
+  const maxDevices = numberOf(panel.querySelector('[data-path="identity.maxDevNum"]').value);
   panel.querySelectorAll("[data-instance-device-num]").forEach((input) => {
     if (input.value !== customValue) input.value = customValue;
   });
@@ -397,9 +397,9 @@ function updateInstanceRangeTables() {
     const range = panel.querySelector(`[data-path="bacnet.instanceRange${type}"]`).value;
     const isCustom = cell.dataset.instanceNum === "custom";
     const deviceNum = numberOf(isCustom ? customValue : cell.dataset.instanceNum);
-    if (isCustom && Number.isSafeInteger(deviceNum) && deviceNum >= 0 && (!Number.isSafeInteger(maxDeviceNum) || maxDeviceNum < 0)) {
-      cell.textContent = "Enter a valid maximum device number";
-    } else if (isCustom && Number.isSafeInteger(deviceNum) && deviceNum > maxDeviceNum) {
+    if (Number.isSafeInteger(deviceNum) && deviceNum >= 0 && (!Number.isSafeInteger(maxDevices) || maxDevices < 0)) {
+      cell.textContent = "Enter a valid maximum number of devices";
+    } else if (Number.isSafeInteger(deviceNum) && deviceNum >= 0 && deviceNum >= maxDevices) {
       cell.textContent = "device Number too high";
     } else {
       cell.textContent = instanceRangeText(numberOf(offset), numberOf(range), deviceNum);
