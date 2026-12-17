@@ -377,7 +377,7 @@ function instanceRangeText(offset, range, deviceNum) {
   const start = offset + range * deviceNum;
   const end = start + range - 1;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return "Instance range is too large";
-  return `From ${start} to ${end}`;
+  return `${start} to ${end}`;
 }
 
 function instanceRangeTablesHtml(deviceName) {
@@ -389,7 +389,7 @@ function instanceRangeTablesHtml(deviceName) {
     return `<tr><td>${name}</td><td data-instance-range="AV" data-instance-num="${num}"></td><td data-instance-range="BV" data-instance-num="${num}"></td></tr>`;
   }).join("");
   return `<section class="instance-range-preview" aria-labelledby="instance-range-heading">
-    <h3 id="instance-range-heading">Instance range computation: test zone</h3>
+    <h3 id="instance-range-heading">Instance range recap &amp; Test zone</h3>
     <div class="instance-range-section"><table class="instance-range-table"><thead><tr><th scope="col">LoRaWAN device name</th><th scope="col">AV instance range</th><th scope="col">BV instance range</th></tr></thead><tbody>${rows}</tbody></table></div>
   </section>`;
 }
@@ -438,9 +438,9 @@ function instanceAvailabilityHtml(type, currentProfile) {
     return `<p class="instance-availability-error">Availability cannot be determined: invalid ${type} allocation in ${escapeHtml(invalidProfiles.join(", "))}.</p>`;
   }
   const body = rows.map(({ start, end, name, available }) =>
-    `<tr class="${available ? "instance-available" : name === state.selectedDevice ? "instance-current" : "instance-reserved"}"><td>${start}</td><td>${end}</td><td>${escapeHtml(name)}</td></tr>`
+    `<tr class="${available ? "instance-available" : name === state.selectedDevice ? "instance-current" : "instance-reserved"}"><td>${start} to ${end}</td><td>${escapeHtml(name)}</td></tr>`
   ).join("");
-  return `<div class="instance-range-section"><table class="instance-range-table"><caption>${type} instance availability</caption><thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Device profile name</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<div class="instance-range-section"><table class="instance-range-table"><caption>${type} instance availability</caption><thead><tr><th scope="col">${type} instance number</th><th scope="col">Which device profile occupies the slot?</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function updateInstanceRangeTables() {
@@ -741,6 +741,34 @@ const DEVICE_PROFILE_TABS = [
   ["overview", "Overview"]
 ];
 
+function profileTabIntro(title, image, description) {
+  return `<div class="profile-tab-intro"><h3>${escapeHtml(title)}</h3><img src="/images/${image}" alt="${escapeHtml(description)}"></div>`;
+}
+
+function profileOverviewHtml(name) {
+  const device = state.config.deviceProfiles[name];
+  const connection = state.config.deviceConnections[name];
+  const controllerSummary = connection ? `BACnet controller is "${connection}"` : "BACnet controller is not configured";
+  const rows = Object.entries(device.bacnet.objects || {}).map(([objectName, object]) => {
+    const payload = object.lorawanPayloadName || "Not set";
+    const label = state.newObjects.has(`${name}::${objectName}`) ? "Unnamed object" : objectName;
+    const objectType = object.objectType === "analogValue" ? "AV" : object.objectType === "binaryValue" ? "BV" : "Unknown type";
+    const instance = object.instanceNum === "" || object.instanceNum == null ? "Not set" : object.instanceNum;
+    const instanceLabel = object.assignementMode === "manual" ? `Instance ${instance}` : instance;
+    const direction = object.dataDirection === "uplink" ? "Uplink" : object.dataDirection === "downlink" ? "Downlink" : "Direction not set";
+    const arrow = object.dataDirection === "uplink" || object.dataDirection === "downlink"
+      ? `<span class="profile-overview-arrow ${object.dataDirection}" aria-hidden="true"></span>` : "";
+    return `<div class="profile-overview-row"><span>${escapeHtml(payload)}</span><span class="profile-overview-direction">${direction}${arrow}</span><span>${escapeHtml(label)} [${objectType}][${escapeHtml(instanceLabel)}]</span></div>`;
+  }).join("");
+  return `<section class="profile-overview" aria-label="Device profile summary">
+    <div class="profile-overview-sides">
+      <div><p>${escapeHtml(device.identity?.maxDevNum ?? "Not set")} Class ${escapeHtml(device.lorawan?.class || "A")} LoRaWAN Devices</p></div>
+      <div><p>${escapeHtml(controllerSummary)}</p></div>
+    </div>
+    ${rows ? `<div class="profile-overview-row profile-overview-columns"><span>LoRaWAN payload</span><span>Direction</span><span>BACnet object</span></div>${rows}` : `<p>No payload mappings configured.</p>`}
+  </section>`;
+}
+
 function selectDeviceProfileTab(tab, focus = false) {
   if (!DEVICE_PROFILE_TABS.some(([key]) => key === tab)) return;
   state.deviceProfileTabs[state.selectedDevice] = tab;
@@ -755,8 +783,9 @@ function selectDeviceProfileTab(tab, focus = false) {
   panel.querySelectorAll("[data-device-tab-panel]").forEach((content) => {
     content.hidden = content.dataset.deviceTabPanel !== tab;
   });
+  if (tab === "overview") panel.querySelector("[data-profile-overview]").innerHTML = profileOverviewHtml(state.selectedDevice);
   const lastTab = DEVICE_PROFILE_TABS[DEVICE_PROFILE_TABS.length - 1][0];
-  panel.querySelector("[data-device-tab-next]").hidden = tab === lastTab;
+  panel.querySelector("[data-device-tab-next-bottom]").hidden = tab === lastTab;
   panel.querySelector("[data-device-tab-save]").hidden = tab !== lastTab;
 }
 
@@ -777,14 +806,16 @@ function renderDevice() {
   const assignedConnection = state.config.deviceConnections[name] || "";
   const connectionOptions = [["", "No connection profile"], ...Object.keys(state.config.connections).map((connectionName) => [connectionName, connectionName])];
   const lorawanFields = [
-    `<div class="field-pair"><div>${inputField("Device profile name", "_name", state.newDeviceProfiles.has(name) ? "" : name, { list: "device-profile-options" })}${datalist("device-profile-options", Object.keys(state.lorawanPayloadCatalog))}</div>${inputField("Maximum number of this device", "identity.maxDevNum", device.identity?.maxDevNum, { type: "number", min: 0, step: 1 })}</div>`,
+    `<div class="field-pair"><div>${inputField("Device profile name", "_name", state.newDeviceProfiles.has(name) ? "" : name, { list: "device-profile-options" })}${datalist("device-profile-options", Object.keys(state.lorawanPayloadCatalog))}</div>${inputField("How many LoRaWAN devices?", "identity.maxDevNum", device.identity?.maxDevNum, { type: "number", min: 0, step: 1 })}</div>`,
     `<div class="field-pair">${radioField("LoRaWAN class", "lorawan.class", device.lorawan?.class || "A", [["A", "Class A"], ["B", "Class B"], ["C", "Class C"]])}${radioField("Flush downlink queue", "lorawan.flushDownlinkQueue", device.lorawan?.flushDownlinkQueue === true || device.lorawan?.flushDownlinkQueue === "true", [["false", "No"], ["true", "Yes"]])}</div>`
   ];
   const mappingFields = [
-    `<div class="field-pair">${inputField("First AV instance number", "bacnet.offsetAV", device.bacnet.offsetAV, { type: "number", min: 0, step: 1 })}${inputField("Number of AV for each device", "bacnet.instanceRangeAV", device.bacnet.instanceRangeAV, { type: "number", min: 0, step: 1 })}</div>`,
-    `<div class="field-row" data-instance-availability="AV">${instanceAvailabilityHtml("AV")}</div>`,
-    `<div class="field-pair">${inputField("First BV instance number", "bacnet.offsetBV", device.bacnet.offsetBV, { type: "number", min: 0, step: 1 })}${inputField("Number of BV for each device", "bacnet.instanceRangeBV", device.bacnet.instanceRangeBV ?? 0, { type: "number", min: 0, step: 1 })}</div>`,
-    `<div class="field-row" data-instance-availability="BV">${instanceAvailabilityHtml("BV")}</div>`
+    `<details class="instance-type-options"><summary>Analog values</summary><div class="field-grid instance-type-fields">
+      <div class="field-row" data-instance-availability="AV">${instanceAvailabilityHtml("AV")}</div>
+      <div class="field-pair">${inputField("Where is your first AV instance number?", "bacnet.offsetAV", device.bacnet.offsetAV, { type: "number", min: 0, step: 1 })}${inputField("How many AV object for each device?", "bacnet.instanceRangeAV", device.bacnet.instanceRangeAV, { type: "number", min: 0, step: 1 })}</div></div></details>`,
+    `<details class="instance-type-options"><summary>Binary values</summary><div class="field-grid instance-type-fields">
+      <div class="field-row" data-instance-availability="BV">${instanceAvailabilityHtml("BV")}</div>
+      <div class="field-pair">${inputField("Where is your first BV instance number?", "bacnet.offsetBV", device.bacnet.offsetBV, { type: "number", min: 0, step: 1 })}${inputField("How many BV object for each device?", "bacnet.instanceRangeBV", device.bacnet.instanceRangeBV ?? 0, { type: "number", min: 0, step: 1 })}</div></div></details>`
   ];
   let actilityFields = "";
   if (device.lorawan.networkServer === "actility" && hasDownlink(device)) {
@@ -795,27 +826,34 @@ function renderDevice() {
       ${inputField("Version", "lorawan.actility.driver.ver", driver.ver || "")}</div>`;
   }
   const tabContent = {
-    lorawan: `<div class="field-grid">${lorawanFields.join("")}</div>${actilityFields}`,
-    overview: `
+    lorawan: `${profileTabIntro("Tell us more about your LoRaWAN devices", "lorawan-config2.png", "LoRaWAN devices connected to Campus IoT and a BACnet controller")}
+      <div class="field-grid">${lorawanFields.join("")}</div>${actilityFields}`,
+    overview: `${profileTabIntro("Let's recap!", "overview2.png", "LoRaWAN devices connected through Campus IoT to a BACnet controller")}
+      <div data-profile-overview>${profileOverviewHtml(name)}</div>
+      <details class="profile-debug-options">
+      <summary>Debug options</summary>
       <div class="subsection-heading debug-heading"><div><h3>Message logs</h3></div></div>
       <div class="check-grid">${checkbox("All", debug.includes("all"), "all")}${checkbox("Uplink", debug.includes("up"), "up")}${checkbox("Downlink", debug.includes("down"), "down")}${checkbox("Class C downlink", debug.includes("classCDownlink"), "classCDownlink")}${checkbox("Creation", debug.includes("creation"), "creation")}${checkbox("Transmit time", debug.includes("txTime"), "txTime")}</div>
       <div class="subsection-heading debug-heading"><div><h3>Print device object</h3></div></div>
       <div class="check-grid">${checkbox("After MQTT reception", debug.includes("deviceMqtt"), "deviceMqtt")}${checkbox("After uplink process", debug.includes("deviceUplink"), "deviceUplink")}${checkbox("After downlink process", debug.includes("deviceDownlink"), "deviceDownlink")}</div>
       <div class="subsection-heading debug-heading"><div><h3>Print previousValues object</h3></div></div>
-      <div class="check-grid">${checkbox("After MQTT reception", debug.includes("previousValuesMqtt"), "previousValuesMqtt")}</div>`,
-    mapping: `<div class="field-grid">${mappingFields.join("")}</div>${instanceRangeTablesHtml(name)}
-      <div class="objects-heading"><div><h2>Mapping between LoRaWAN payloads and BACnet objects <span class="object-count">${Object.keys(objects).length}</span></h2></div><button class="button button-outline" type="button" data-action="add-object">+ Add object</button></div>
+      <div class="check-grid">${checkbox("After MQTT reception", debug.includes("previousValuesMqtt"), "previousValuesMqtt")}</div>
+      </details>`,
+    mapping: `<div class="profile-tab-top-actions"><button class="button button-primary" type="button" data-device-tab-next>Next</button></div>
+      ${profileTabIntro("Let's map LoRaWAN payloads to BACnet objects", "lorawan-to-bacnet-config2.png", "Campus IoT mapping LoRaWAN payloads to BACnet objects")}
+      <div class="field-grid">${mappingFields.join("")}</div>${instanceRangeTablesHtml(name)}
+      <div class="objects-heading"><div><h2>LoRaWAN payloads <svg class="mapping-direction-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18m-4-4 4 4-4 4M21 16H3m4-4-4 4 4 4"/></svg> BACnet objects mapping <span class="object-count">${Object.keys(objects).length}</span></h2></div><button class="button button-outline" type="button" data-action="add-object">+ Add object</button></div>
       <div class="object-list">${Object.entries(objects).map(([objectName, object]) => renderObject(objectName, object)).join("") || `<div class="empty-objects">No correspondence yet. Add a correspondence between LoRaWAN payload and BACnet object.</div>`}</div>`,
-    bacnet: `<div class="field-grid"><div class="field-row">${selectField("BMS connection", "deviceConnection", assignedConnection, connectionOptions).replace("data-path=", "data-device-connection=")}</div></div>
+    bacnet: `${profileTabIntro("Which BMS would you like to connect?", "bacnet-config2.png", "Campus IoT connected to a BACnet controller")}
+      <div class="field-grid"><div class="field-row field-half profile-bms-connection">${selectField("Which BMS ?", "deviceConnection", assignedConnection, connectionOptions).replace("data-path=", "data-device-connection=")}</div></div>
       <section class="previous-values" id="previous-values">${previousValuesHtml()}</section>`
   };
 
   container.innerHTML = `
-    <div class="section-heading device-heading"><div><h2>Device profile configuration</h2></div></div>
     <section class="device-card">
       <div class="panel-heading-row">
         <div class="device-profile-summary">
-          <span class="panel-heading-copy"><span class="eyebrow">DEVICE PROFILE</span><strong>${escapeHtml(name)}</strong></span>
+          <span class="panel-heading-copy"><strong>${escapeHtml(name)}</strong></span>
         </div>
         <button class="button button-danger-quiet" type="button" data-action="delete-device">Remove</button>
       </div>
@@ -825,7 +863,7 @@ function renderDevice() {
       </div>
       ${DEVICE_PROFILE_TABS.map(([key]) => `<div role="tabpanel" id="device-tab-panel-${key}" aria-labelledby="device-tab-${key}" tabindex="0" data-device-tab-panel="${key}"${key === activeTab ? "" : " hidden"}>${tabContent[key]}</div>`).join("")}
       <div class="section-save-actions">
-        <button class="button button-primary" type="button" data-device-tab-next${activeTab === lastTab ? " hidden" : ""}>Next</button>
+        <button class="button button-primary" type="button" data-device-tab-next data-device-tab-next-bottom${activeTab === lastTab ? " hidden" : ""}>Next</button>
         <div data-device-tab-save${activeTab === lastTab ? "" : " hidden"}>${saveButton()}</div>
       </div>
       </div>
@@ -858,7 +896,7 @@ function previousValuesHtml() {
   const rows = result?.rows ?? [];
   const busy = Boolean(result?.loading);
   // Device profile editor: renders a shared table heading and its BMS read action.
-  const headingWith = (extra = "") => `<h3>Objects on the BMS</h3><div class="mqtt-actions"><button class="button button-primary" type="button" data-action="get-profile-bms-objects"${busy ? " disabled" : ""}>Get BMS objects</button>${extra}</div>`;
+  const headingWith = (extra = "") => `<div class="mqtt-actions"><button class="button button-primary" type="button" data-action="get-profile-bms-objects"${busy ? " disabled" : ""}>Get BMS objects</button>${extra}</div>`;
   const heading = headingWith();
   if (busy) return `${heading}<p class="bms-objects-status">Reading the object list…</p>`;
   if (result?.error) return `${heading}<p class="bms-objects-status is-error">${escapeHtml(result.error)}</p>`;
@@ -1260,7 +1298,7 @@ const ISSUE_LABELS = {
   zone: { scheduleName: "Zone / schedule name", configuration: "Global configuration applied to this zone", scheduleID: "BACnet schedule ID", connectionName: "On which BMS will be the BACnet schedule object", url: "iCal URL", devices: "Devices" },
   zoneDevice: { profile: "LoRaWAN device profile", deviceNums: "Device numbers (comma separated)", AVToBindName: "AVToBindName (downlink object)" },
   conf: { timeBetweenScheduleUpdate: "Schedule update interval (seconds)", timeBetweenScheduleAVUpdate: "ScheduleAV update interval (seconds)", scheduleAVInstanceOffset: "First ScheduleAV instance number", scheduleInstanceRange: "Schedule instance number range", logs: "Message logs", defaults: "Default zone settings" },
-  device: { "identity.maxDevNum": "Maximum number of this device", "controller.ipAddress": "BMS IP address", "bacnet.offsetAV": "First AV instance number", "bacnet.instanceRangeAV": "Number of AV for each device", "bacnet.offsetBV": "First BV instance number", "bacnet.instanceRangeBV": "Number of BV for each device", "bacnet.objects": "Assignation mode" },
+  device: { "identity.maxDevNum": "How many LoRaWAN devices?", "controller.ipAddress": "BMS IP address", "bacnet.offsetAV": "Where is your first AV instance number?", "bacnet.instanceRangeAV": "How many AV object for each device?", "bacnet.offsetBV": "Where is your first BV instance number?", "bacnet.instanceRangeBV": "How many BV object for each device?", "bacnet.objects": "Assignation mode" },
   object: { objectType: "BACnet Object type", lorawanPayloadName: "LoRaWAN payload name", dataDirection: "Direction", assignementMode: "Assignation mode", instanceNum: "Instance number", downlinkPort: "Downlink FPort", downlinkStrategy: "Downlink strategy", uplinkToCompareWith: "Uplink BACnet object name", range: "Range minimum and maximum" }
 };
 
@@ -1297,7 +1335,7 @@ function formatIssue(issue) {
       label = parts.length === 5 ? "BACnet object name" : ISSUE_LABELS.object[parts[5]];
     } else label = ISSUE_LABELS.device[parts.slice(2).join(".")];
   } else if (parts[0] === "deviceConnections" && parts[1]) {
-    label = "BMS connection";
+    label = "Which BMS ?";
     context = `profile ${parts[1]}`;
   }
   if (!label) return issue.path ? `${issue.path}: ${issue.message}` : issue.message;
@@ -2017,7 +2055,6 @@ document.addEventListener("change", (event) => {
       if (input.checked) device.controller.debug.push(key);
       else device.controller.debug = device.controller.debug.filter((item) => item !== key);
     }
-    renderDevice();
     return;
   }
 

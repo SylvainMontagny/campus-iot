@@ -9,6 +9,7 @@ RUN npm ci --omit=dev
 COPY server.js ./
 COPY src ./src
 COPY public ./public
+COPY images ./images
 
 # Configuration and authentication data are persisted by the Compose volume mounted at /app/data.
 RUN mkdir -p /app/data && chown -R node:node /app/data

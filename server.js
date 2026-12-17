@@ -144,6 +144,7 @@ const scheduleService = createIcalScheduleService({ log: (level, message) => mqt
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(path.join(__dirname, "public")));
+app.use("/images", express.static(path.join(__dirname, "images")));
 app.use("/api", verifySameOrigin);
 
 app.get("/api/auth/status", async (request, response, next) => {

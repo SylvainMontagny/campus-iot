@@ -1,8 +1,23 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
 const { app } = require("../server");
 const { createDefaultConfig } = require("../src/config/defaults");
+
+test("profile illustrations are served as PNG files", async (context) => {
+  const server = app.listen(0);
+  context.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+  for (const image of ["lorawan-config2.png", "lorawan-to-bacnet-config2.png", "bacnet-config2.png", "overview2.png"]) {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/images/${image}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /^image\/png/);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), fs.readFileSync(path.join(__dirname, "..", "images", image)));
+  }
+});
 
 test("configuration validation includes zones and schedules", async (context) => {
   const server = app.listen(0);

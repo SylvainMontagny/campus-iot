@@ -59,7 +59,7 @@ function createPreview() {
 test("preview renders one table with device names and AV and BV ranges", () => {
   const preview = createPreview();
   const html = vm.runInContext('instanceRangeTablesHtml("loraDeviceA")', preview.context);
-  assert.match(html, /Instance range computation/);
+  assert.match(html, /Instance range recap &amp; Test zone/);
   assert.equal((html.match(/<table/g) || []).length, 1);
   assert.match(html, /<th scope="col">LoRaWAN device name<\/th><th scope="col">AV instance range<\/th><th scope="col">BV instance range<\/th>/);
   assert.equal((html.match(/<tr><td>/g) || []).length, 4);
@@ -70,15 +70,15 @@ test("preview renders one table with device names and AV and BV ranges", () => {
   }
   assert.equal((html.match(/data-instance-device-num/g) || []).length, 1);
   vm.runInContext("updateInstanceRangeTables()", preview.context);
-  assert.equal(preview.text("AV", 0), "From 100 to 109");
-  assert.equal(preview.text("BV", 0), "From 200 to 204");
-  assert.equal(preview.text("AV", 1), "From 110 to 119");
-  assert.equal(preview.text("AV", 2), "From 120 to 129");
-  assert.equal(preview.text("AV", "custom"), "From 130 to 139");
-  assert.equal(preview.text("BV", "custom"), "From 215 to 219");
+  assert.equal(preview.text("AV", 0), "100 to 109");
+  assert.equal(preview.text("BV", 0), "200 to 204");
+  assert.equal(preview.text("AV", 1), "110 to 119");
+  assert.equal(preview.text("AV", 2), "120 to 129");
+  assert.equal(preview.text("AV", "custom"), "130 to 139");
+  assert.equal(preview.text("BV", "custom"), "215 to 219");
   preview.fields["bacnet.offsetAV"].value = "0";
   preview.input({ path: "bacnet.offsetAV", value: "0" }, false);
-  assert.deepEqual([0, 1, 2].map((num) => preview.text("AV", num)), ["From 0 to 9", "From 10 to 19", "From 20 to 29"]);
+  assert.deepEqual([0, 1, 2].map((num) => preview.text("AV", num)), ["0 to 9", "10 to 19", "20 to 29"]);
 });
 
 test("each profile field updates the preview on input, including zero and invalid values", () => {
@@ -88,11 +88,11 @@ test("each profile field updates the preview on input, including zero and invali
     preview.input({ path, value }, false);
   };
   change("bacnet.offsetAV", "50");
-  assert.equal(preview.text("AV", 1), "From 60 to 69");
+  assert.equal(preview.text("AV", 1), "60 to 69");
   change("bacnet.instanceRangeAV", "4");
-  assert.equal(preview.text("AV", 2), "From 58 to 61");
+  assert.equal(preview.text("AV", 2), "58 to 61");
   change("bacnet.offsetBV", "30");
-  assert.equal(preview.text("BV", 1), "From 35 to 39");
+  assert.equal(preview.text("BV", 1), "35 to 39");
   change("bacnet.instanceRangeBV", "0");
   assert.equal(preview.text("BV", 1), "No object available");
   assert.equal(preview.text("BV", "custom"), "No object available");
@@ -105,12 +105,12 @@ test("each profile field updates the preview on input, including zero and invali
 test("custom number updates both range columns immediately, allows zero and rejects invalid values", () => {
   const preview = createPreview();
   preview.input({ value: "7" }, true);
-  assert.equal(preview.text("AV", "custom"), "From 170 to 179");
-  assert.equal(preview.text("BV", "custom"), "From 235 to 239");
+  assert.equal(preview.text("AV", "custom"), "170 to 179");
+  assert.equal(preview.text("BV", "custom"), "235 to 239");
   assert.equal(preview.customInputs[0].value, "7");
   preview.input({ value: "0" }, true);
-  assert.equal(preview.text("AV", "custom"), "From 100 to 109");
-  assert.equal(preview.text("BV", "custom"), "From 200 to 204");
+  assert.equal(preview.text("AV", "custom"), "100 to 109");
+  assert.equal(preview.text("BV", "custom"), "200 to 204");
   for (const value of ["", "-1", "1.5"]) {
     preview.input({ value }, true);
     assert.equal(preview.text("AV", "custom"), "Enter a non-negative whole device number");
@@ -120,8 +120,8 @@ test("custom number updates both range columns immediately, allows zero and reje
 test("custom number is checked against the maximum as either input changes", () => {
   const preview = createPreview();
   preview.input({ value: "9" }, true);
-  assert.equal(preview.text("AV", "custom"), "From 190 to 199");
-  assert.equal(preview.text("BV", "custom"), "From 245 to 249");
+  assert.equal(preview.text("AV", "custom"), "190 to 199");
+  assert.equal(preview.text("BV", "custom"), "245 to 249");
   preview.input({ value: "10" }, true);
   assert.equal(preview.text("AV", "custom"), "device Number too high");
   assert.equal(preview.text("BV", "custom"), "device Number too high");
@@ -130,7 +130,7 @@ test("custom number is checked against the maximum as either input changes", () 
   assert.equal(preview.text("BV", "custom"), "device Number too high");
   preview.fields["identity.maxDevNum"].value = "11";
   preview.input({ path: "identity.maxDevNum", value: "11" }, false);
-  assert.equal(preview.text("AV", "custom"), "From 200 to 209");
+  assert.equal(preview.text("AV", "custom"), "200 to 209");
   assert.equal(preview.text("BV", "custom"), "No object available");
   preview.fields["identity.maxDevNum"].value = "0";
   preview.input({ path: "identity.maxDevNum", value: "0" }, false);
@@ -161,8 +161,8 @@ test("availability tables show all profiles, gaps, manual instances and overlapp
     } };
   `, context);
   const av = vm.runInContext('instanceAvailabilityHtml("AV")', context);
-  const row = (start, end, name, css) => `<tr class="instance-${css}"><td>${start}</td><td>${end}</td><td>${name}</td></tr>`;
-  assert.match(av, /<th scope="col">From<\/th><th scope="col">To<\/th><th scope="col">Device profile name<\/th>/);
+  const row = (start, end, name, css) => `<tr class="instance-${css}"><td>${start} to ${end}</td><td>${name}</td></tr>`;
+  assert.match(av, /<th scope="col">AV instance number<\/th><th scope="col">Which device profile occupies the slot\?<\/th>/);
   assert.ok(av.includes([
     row(0, 9, "Available", "available"),
     row(10, 19, "sensor&lt;&amp;", "reserved"),
@@ -174,6 +174,7 @@ test("availability tables show all profiles, gaps, manual instances and overlapp
     row(50, 4194302, "Available", "available")
   ].join("")));
   const bv = vm.runInContext('instanceAvailabilityHtml("BV")', context);
+  assert.match(bv, /<th scope="col">BV instance number<\/th><th scope="col">Which device profile occupies the slot\?<\/th>/);
   assert.ok(bv.includes([
     row(0, 3, "sensor&lt;&amp;", "reserved"),
     row(4, 9, "Available", "available"),
@@ -193,7 +194,7 @@ test("availability covers an empty or fully reserved space and reports invalid p
   const { context } = createPreview();
   vm.runInContext('state.config = { deviceProfiles: {} }', context);
   assert.match(vm.runInContext('instanceAvailabilityHtml("AV")', context),
-    /instance-available"><td>0<\/td><td>4194302<\/td><td>Available<\/td>/);
+    /instance-available"><td>0 to 4194302<\/td><td>Available<\/td>/);
   vm.runInContext(`
     state.config.deviceProfiles.full = {
       identity: { maxDevNum: 1 },
@@ -201,7 +202,7 @@ test("availability covers an empty or fully reserved space and reports invalid p
     };
   `, context);
   const full = vm.runInContext('instanceAvailabilityHtml("AV")', context);
-  assert.match(full, /instance-reserved"><td>0<\/td><td>4194302<\/td><td>full<\/td>/);
+  assert.match(full, /instance-reserved"><td>0 to 4194302<\/td><td>full<\/td>/);
   assert.doesNotMatch(full, /instance-available/);
   vm.runInContext("state.config.deviceProfiles.full.bacnet.offsetAV = -1", context);
   const invalid = vm.runInContext('instanceAvailabilityHtml("AV")', context);
@@ -225,10 +226,10 @@ test("availability tables update the current allocation as fields are edited", (
     preview.input({ path, value }, false);
   };
   change("bacnet.offsetAV", "10");
-  assert.match(html("AV"), /instance-current"><td>10<\/td><td>109<\/td><td>loraDeviceA<\/td>/);
+  assert.match(html("AV"), /instance-current"><td>10 to 109<\/td><td>loraDeviceA<\/td>/);
   change("identity.maxDevNum", "2");
-  assert.match(html("AV"), /instance-current"><td>10<\/td><td>29<\/td><td>loraDeviceA<\/td>/);
-  assert.match(html("BV"), /instance-current"><td>200<\/td><td>209<\/td><td>loraDeviceA<\/td>/);
+  assert.match(html("AV"), /instance-current"><td>10 to 29<\/td><td>loraDeviceA<\/td>/);
+  assert.match(html("BV"), /instance-current"><td>200 to 209<\/td><td>loraDeviceA<\/td>/);
   change("bacnet.instanceRangeBV", "0");
   assert.doesNotMatch(html("BV"), /instance-reserved/);
   change("bacnet.offsetAV", "");
@@ -249,8 +250,8 @@ test("editing a manual instance refreshes the current profile reservation", () =
     } };
   `, preview.context);
   preview.changeManualInstance("manual", "4");
-  assert.match(preview.availability[0].innerHTML, /instance-current"><td>4<\/td><td>4<\/td><td>loraDeviceA<\/td>/);
-  assert.doesNotMatch(preview.availability[0].innerHTML, /instance-current"><td>2<\/td>/);
+  assert.match(preview.availability[0].innerHTML, /instance-current"><td>4 to 4<\/td><td>loraDeviceA<\/td>/);
+  assert.doesNotMatch(preview.availability[0].innerHTML, /instance-current"><td>2 to 2<\/td>/);
 });
 
 test("new profiles start at the first free AV and BV instance, including manual reservations", () => {
