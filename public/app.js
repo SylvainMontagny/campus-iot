@@ -821,7 +821,7 @@ function renderDevice() {
       </div>
       <div id="device-config-panel" class="device-card-body">
       <div class="device-tabs" role="tablist" aria-label="Device profile configuration">
-        ${DEVICE_PROFILE_TABS.map(([key, label]) => `<button type="button" class="device-tab" role="tab" id="device-tab-${key}" aria-controls="device-tab-panel-${key}" aria-selected="${key === activeTab}" tabindex="${key === activeTab ? "0" : "-1"}" data-device-tab="${key}">${label}</button>`).join("")}
+        ${DEVICE_PROFILE_TABS.map(([key, label], index) => `<button type="button" class="device-tab" role="tab" id="device-tab-${key}" aria-controls="device-tab-panel-${key}" aria-selected="${key === activeTab}" tabindex="${key === activeTab ? "0" : "-1"}" data-device-tab="${key}">${index ? '<span class="device-tab-separator" aria-hidden="true">›</span>' : ""}${label}</button>`).join("")}
       </div>
       ${DEVICE_PROFILE_TABS.map(([key]) => `<div role="tabpanel" id="device-tab-panel-${key}" aria-labelledby="device-tab-${key}" tabindex="0" data-device-tab-panel="${key}"${key === activeTab ? "" : " hidden"}>${tabContent[key]}</div>`).join("")}
       <div class="section-save-actions">

@@ -216,6 +216,7 @@ button { cursor: pointer; }
 .device-card-body[hidden], .object-card-body[hidden] { display: none; }
 .device-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 18px; border-bottom: 1px solid var(--line); }
 .device-tab { padding: 9px 12px; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; font-size: 12px; font-weight: 700; }
+.device-tab-separator { margin-right: 12px; color: #9aa9a0; font-size: 16px; }
 .device-tab:hover, .device-tab[aria-selected="true"] { color: var(--forest); }
 .device-tab[aria-selected="true"] { border-bottom-color: var(--forest); }
 .device-tab:focus-visible { outline: 2px solid #54927a; outline-offset: -2px; }

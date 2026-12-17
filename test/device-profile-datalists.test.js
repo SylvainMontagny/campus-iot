@@ -115,8 +115,9 @@ test("profile section groups settings, object mappings and BMS objects into tabs
   `, context);
   const html = container.innerHTML;
   const tabs = [["lorawan", "LoRaWAN"], ["mapping", "LoRaWAN to BACnet"], ["bacnet", "BACnet"], ["overview", "Overview"]];
-  for (const [key, label] of tabs) {
-    assert.match(html, new RegExp(`role="tab" id="device-tab-${key}"[^>]*>${label}</button>`));
+  for (const [index, [key, label]] of tabs.entries()) {
+    const separator = index ? '<span class="device-tab-separator" aria-hidden="true">›</span>' : "";
+    assert.match(html, new RegExp(`role="tab" id="device-tab-${key}"[^>]*>${separator}${label}</button>`));
   }
   const positions = tabs.map(([key]) => html.indexOf(`id="device-tab-${key}"`));
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
