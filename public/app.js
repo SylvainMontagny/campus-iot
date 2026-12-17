@@ -4,11 +4,11 @@
   selectedConnection: null,
   selectedZone: null,
   selectedView: "mqtt",
-  expandedDevices: {},
   expandedObjects: {},
   expandedAdvanced: {},
   expandedZoneDevices: {},
   expandedZoneGroups: {},
+  deviceProfileTabs: {},
   instanceRangeDeviceNums: {},
   newDeviceProfiles: new Set(),
   newObjects: new Set(),
@@ -356,6 +356,11 @@ function selectField(label, path, value, options, wide = false) {
   return `<label class="field${wide ? " field-wide" : ""}"><span>${escapeHtml(label)}</span><select data-path="${escapeHtml(path)}">${choices}</select></label>`;
 }
 
+function radioField(label, path, value, options) {
+  const choices = options.map(([optionValue, text]) => `<label class="check-field"><input type="radio" name="${escapeHtml(path)}" data-path="${escapeHtml(path)}" value="${escapeHtml(optionValue)}"${String(value) === String(optionValue) ? " checked" : ""}><span>${escapeHtml(text)}</span></label>`).join("");
+  return `<fieldset class="radio-field"><legend>${escapeHtml(label)}</legend><div class="radio-options">${choices}</div></fieldset>`;
+}
+
 // Configuration editor: renders a checkbox for a boolean setting.
 function checkbox(label, checked, key) {
   return `<label class="check-field"><input type="checkbox" data-debug="${key}"${checked ? " checked" : ""}><span>${escapeHtml(label)}</span></label>`;
@@ -433,7 +438,7 @@ function instanceAvailabilityHtml(type, currentProfile) {
     return `<p class="instance-availability-error">Availability cannot be determined: invalid ${type} allocation in ${escapeHtml(invalidProfiles.join(", "))}.</p>`;
   }
   const body = rows.map(({ start, end, name, available }) =>
-    `<tr class="${available ? "instance-available" : "instance-reserved"}"><td>${start}</td><td>${end}</td><td>${escapeHtml(name)}</td></tr>`
+    `<tr class="${available ? "instance-available" : name === state.selectedDevice ? "instance-current" : "instance-reserved"}"><td>${start}</td><td>${end}</td><td>${escapeHtml(name)}</td></tr>`
   ).join("");
   return `<div class="instance-range-section"><table class="instance-range-table"><caption>${type} instance availability</caption><thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Device profile name</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
@@ -729,6 +734,32 @@ function whoIsResults() {
   return `<h3 class="whois-title">BMS found on the network</h3><div class="bms-objects-table-wrap"><table class="bms-objects-table"><thead><tr><th>Device Name</th><th>IP address</th><th>BACnet ID</th><th></th></tr></thead><tbody>${result.devices.map((device) => `<tr><td>${escapeHtml(device.deviceName)}</td><td>${escapeHtml(device.ipAddress)}</td><td>${device.deviceId}</td><td><button class="add-device-button category-add whois-add" type="button" data-action="add-connection" data-whois-name="${escapeHtml(device.deviceName)}" data-whois-ip="${escapeHtml(device.ipAddress)}"><span aria-hidden="true">+</span> Add this BMS</button></td></tr>`).join("")}</tbody></table></div>`;
 }
 
+const DEVICE_PROFILE_TABS = [
+  ["lorawan", "LoRaWAN"],
+  ["mapping", "LoRaWAN to BACnet"],
+  ["bacnet", "BACnet"],
+  ["overview", "Overview"]
+];
+
+function selectDeviceProfileTab(tab, focus = false) {
+  if (!DEVICE_PROFILE_TABS.some(([key]) => key === tab)) return;
+  state.deviceProfileTabs[state.selectedDevice] = tab;
+  if (document.activeElement?.matches('#device-config-panel [data-path="_name"]')) document.activeElement.blur();
+  const panel = $("#device-config-panel");
+  panel.querySelectorAll("[data-device-tab]").forEach((button) => {
+    const selected = button.dataset.deviceTab === tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    if (selected && focus) button.focus();
+  });
+  panel.querySelectorAll("[data-device-tab-panel]").forEach((content) => {
+    content.hidden = content.dataset.deviceTabPanel !== tab;
+  });
+  const lastTab = DEVICE_PROFILE_TABS[DEVICE_PROFILE_TABS.length - 1][0];
+  panel.querySelector("[data-device-tab-next]").hidden = tab === lastTab;
+  panel.querySelector("[data-device-tab-save]").hidden = tab !== lastTab;
+}
+
 // Device profile editor: renders the selected LoRaWAN profile and its BACnet object mappings.
 function renderDevice() {
   const container = $("#device-editor");
@@ -741,15 +772,15 @@ function renderDevice() {
   const device = state.config.deviceProfiles[name];
   const objects = device.bacnet.objects || {};
   const debug = device.controller.debug || [];
-  const deviceExpanded = Boolean(state.expandedDevices[name]);
+  const activeTab = state.deviceProfileTabs[name] || DEVICE_PROFILE_TABS[0][0];
+  const lastTab = DEVICE_PROFILE_TABS[DEVICE_PROFILE_TABS.length - 1][0];
   const assignedConnection = state.config.deviceConnections[name] || "";
   const connectionOptions = [["", "No connection profile"], ...Object.keys(state.config.connections).map((connectionName) => [connectionName, connectionName])];
-  const deviceFields = [
-    `<div class="field-row field-half">${inputField("Device profile name", "_name", state.newDeviceProfiles.has(name) ? "" : name, { list: "device-profile-options" })}${datalist("device-profile-options", Object.keys(state.lorawanPayloadCatalog))}</div>`,
-    `<div class="field-row">${selectField("LoRaWAN class", "lorawan.class", device.lorawan?.class || "A", [["A", "Class A"], ["B", "Class B"], ["C", "Class C"]])}</div>`,
-    `<div class="field-row">${selectField("BMS connection", "deviceConnection", assignedConnection, connectionOptions).replace("data-path=", "data-device-connection=")}</div>`,
-    `<div class="field-row">${inputField("Maximum number of this device", "identity.maxDevNum", device.identity?.maxDevNum, { type: "number", min: 0, step: 1 })}</div>`,
-    `<div class="field-row">${selectField("Flush downlink queue", "lorawan.flushDownlinkQueue", String(Boolean(device.lorawan?.flushDownlinkQueue)), [["false", "No"], ["true", "Yes"]])}</div>`,
+  const lorawanFields = [
+    `<div class="field-pair"><div>${inputField("Device profile name", "_name", state.newDeviceProfiles.has(name) ? "" : name, { list: "device-profile-options" })}${datalist("device-profile-options", Object.keys(state.lorawanPayloadCatalog))}</div>${inputField("Maximum number of this device", "identity.maxDevNum", device.identity?.maxDevNum, { type: "number", min: 0, step: 1 })}</div>`,
+    `<div class="field-pair">${radioField("LoRaWAN class", "lorawan.class", device.lorawan?.class || "A", [["A", "Class A"], ["B", "Class B"], ["C", "Class C"]])}${radioField("Flush downlink queue", "lorawan.flushDownlinkQueue", device.lorawan?.flushDownlinkQueue === true || device.lorawan?.flushDownlinkQueue === "true", [["false", "No"], ["true", "Yes"]])}</div>`
+  ];
+  const mappingFields = [
     `<div class="field-pair">${inputField("First AV instance number", "bacnet.offsetAV", device.bacnet.offsetAV, { type: "number", min: 0, step: 1 })}${inputField("Number of AV for each device", "bacnet.instanceRangeAV", device.bacnet.instanceRangeAV, { type: "number", min: 0, step: 1 })}</div>`,
     `<div class="field-row" data-instance-availability="AV">${instanceAvailabilityHtml("AV")}</div>`,
     `<div class="field-pair">${inputField("First BV instance number", "bacnet.offsetBV", device.bacnet.offsetBV, { type: "number", min: 0, step: 1 })}${inputField("Number of BV for each device", "bacnet.instanceRangeBV", device.bacnet.instanceRangeBV ?? 0, { type: "number", min: 0, step: 1 })}</div>`,
@@ -763,37 +794,42 @@ function renderDevice() {
       ${inputField("Model ID (mId)", "lorawan.actility.driver.mId", driver.mId || "")}
       ${inputField("Version", "lorawan.actility.driver.ver", driver.ver || "")}</div>`;
   }
-
-  container.innerHTML = `
-    <div class="section-heading device-heading"><div><h2>LoRaWAN device profile configuration</h2></div></div>
-    <section class="device-card${deviceExpanded ? " is-expanded" : ""}">
-      <div class="panel-heading-row">
-        <button class="panel-toggle" type="button" data-panel-toggle="device" aria-expanded="${deviceExpanded}" aria-controls="device-config-panel">
-          <span class="panel-chevron" aria-hidden="true">${deviceExpanded ? "−" : "+"}</span>
-          <span class="panel-heading-copy"><span class="eyebrow">DEVICE PROFILE</span><strong>${escapeHtml(name)}</strong></span>
-          <span class="mono-tag">${escapeHtml((device.lorawan.networkServer || "unassigned").toUpperCase())}</span>
-          <span class="mono-tag">CLASS ${escapeHtml((device.lorawan?.class || "A").toUpperCase())}</span>
-          <span class="mono-tag">${escapeHtml(assignedConnection || "NO BMS CONNECTION")}</span>
-          <span class="panel-summary-count">${Object.keys(objects).length} objects</span>
-        </button>
-        <button class="button button-danger-quiet" type="button" data-action="delete-device">Remove</button>
-      </div>
-      <div id="device-config-panel" class="device-card-body"${deviceExpanded ? "" : " hidden"}>
-      <div class="field-grid">${deviceFields.join("")}</div>
-      ${instanceRangeTablesHtml(name)}
+  const tabContent = {
+    lorawan: `<div class="field-grid">${lorawanFields.join("")}</div>${actilityFields}`,
+    overview: `
       <div class="subsection-heading debug-heading"><div><h3>Message logs</h3></div></div>
       <div class="check-grid">${checkbox("All", debug.includes("all"), "all")}${checkbox("Uplink", debug.includes("up"), "up")}${checkbox("Downlink", debug.includes("down"), "down")}${checkbox("Class C downlink", debug.includes("classCDownlink"), "classCDownlink")}${checkbox("Creation", debug.includes("creation"), "creation")}${checkbox("Transmit time", debug.includes("txTime"), "txTime")}</div>
       <div class="subsection-heading debug-heading"><div><h3>Print device object</h3></div></div>
       <div class="check-grid">${checkbox("After MQTT reception", debug.includes("deviceMqtt"), "deviceMqtt")}${checkbox("After uplink process", debug.includes("deviceUplink"), "deviceUplink")}${checkbox("After downlink process", debug.includes("deviceDownlink"), "deviceDownlink")}</div>
       <div class="subsection-heading debug-heading"><div><h3>Print previousValues object</h3></div></div>
-      <div class="check-grid">${checkbox("After MQTT reception", debug.includes("previousValuesMqtt"), "previousValuesMqtt")}</div>
-      ${actilityFields}
+      <div class="check-grid">${checkbox("After MQTT reception", debug.includes("previousValuesMqtt"), "previousValuesMqtt")}</div>`,
+    mapping: `<div class="field-grid">${mappingFields.join("")}</div>${instanceRangeTablesHtml(name)}
+      <div class="objects-heading"><div><h2>Mapping between LoRaWAN payloads and BACnet objects <span class="object-count">${Object.keys(objects).length}</span></h2></div><button class="button button-outline" type="button" data-action="add-object">+ Add object</button></div>
+      <div class="object-list">${Object.entries(objects).map(([objectName, object]) => renderObject(objectName, object)).join("") || `<div class="empty-objects">No correspondence yet. Add a correspondence between LoRaWAN payload and BACnet object.</div>`}</div>`,
+    bacnet: `<div class="field-grid"><div class="field-row">${selectField("BMS connection", "deviceConnection", assignedConnection, connectionOptions).replace("data-path=", "data-device-connection=")}</div></div>
+      <section class="previous-values" id="previous-values">${previousValuesHtml()}</section>`
+  };
+
+  container.innerHTML = `
+    <div class="section-heading device-heading"><div><h2>LoRaWAN device profile configuration</h2></div></div>
+    <section class="device-card">
+      <div class="panel-heading-row">
+        <div class="device-profile-summary">
+          <span class="panel-heading-copy"><span class="eyebrow">DEVICE PROFILE</span><strong>${escapeHtml(name)}</strong></span>
+        </div>
+        <button class="button button-danger-quiet" type="button" data-action="delete-device">Remove</button>
       </div>
-    </section>
-    <div class="objects-heading"><div><h2>Mapping between LoRaWAN payloads and BACnet objects <span class="object-count">${Object.keys(objects).length}</span></h2></div><button class="button button-outline" type="button" data-action="add-object">+ Add object</button></div>
-    <div class="object-list">${Object.entries(objects).map(([objectName, object]) => renderObject(objectName, object)).join("") || `<div class="empty-objects">No correspondence yet. Add a correspondence between LoRaWAN payload and BACnet object.</div>`}</div>
-    <div class="section-save-actions">${saveButton()}</div>
-    <section class="previous-values" id="previous-values">${previousValuesHtml()}</section>`;
+      <div id="device-config-panel" class="device-card-body">
+      <div class="device-tabs" role="tablist" aria-label="Device profile configuration">
+        ${DEVICE_PROFILE_TABS.map(([key, label]) => `<button type="button" class="device-tab" role="tab" id="device-tab-${key}" aria-controls="device-tab-panel-${key}" aria-selected="${key === activeTab}" tabindex="${key === activeTab ? "0" : "-1"}" data-device-tab="${key}">${label}</button>`).join("")}
+      </div>
+      ${DEVICE_PROFILE_TABS.map(([key]) => `<div role="tabpanel" id="device-tab-panel-${key}" aria-labelledby="device-tab-${key}" tabindex="0" data-device-tab-panel="${key}"${key === activeTab ? "" : " hidden"}>${tabContent[key]}</div>`).join("")}
+      <div class="section-save-actions">
+        <button class="button button-primary" type="button" data-device-tab-next${activeTab === lastTab ? " hidden" : ""}>Next</button>
+        <div data-device-tab-save${activeTab === lastTab ? "" : " hidden"}>${saveButton()}</div>
+      </div>
+      </div>
+    </section>`;
   updateInstanceRangeTables();
   restoreTableScroll($("#previous-values"));
 }
@@ -826,7 +862,7 @@ function previousValuesHtml() {
   const heading = headingWith();
   if (busy) return `${heading}<p class="bms-objects-status">Reading the object list…</p>`;
   if (result?.error) return `${heading}<p class="bms-objects-status is-error">${escapeHtml(result.error)}</p>`;
-  if (!result) return `${heading}<p class="bms-objects-status">Press "Get BMS objects" to read the objects of this device profile on the BMS.</p>`;
+  if (!result) return heading;
   if (!rows.length) return `${heading}<p class="bms-objects-status">No object of this device profile found on the BMS.</p>`;
   const sort = state.previousValuesSort ?? { key: "instance", dir: "asc" };
   // Device profile editor: returns a display value, combining a controlling schedule's name and present value.
@@ -1328,8 +1364,8 @@ function renameDevice(oldName, newName) {
     state.config.deviceConnections[safeName] = state.config.deviceConnections[oldName] || "";
     state.config.deviceProfiles[safeName].controller.connectionName = state.config.deviceConnections[safeName];
     delete state.config.deviceConnections[oldName];
-    state.expandedDevices[safeName] = state.expandedDevices[oldName] || false;
-    delete state.expandedDevices[oldName];
+    if (state.deviceProfileTabs[oldName]) state.deviceProfileTabs[safeName] = state.deviceProfileTabs[oldName];
+    delete state.deviceProfileTabs[oldName];
     for (const [key, expanded] of Object.entries(state.expandedObjects)) {
       if (key.startsWith(`${oldName}::`)) {
         state.expandedObjects[`${safeName}::${key.slice(oldName.length + 2)}`] = expanded;
@@ -1876,6 +1912,25 @@ async function refreshMqtt() {
   }
 }
 
+document.addEventListener("mousedown", (event) => {
+  if (event.target.closest("[data-device-tab], [data-device-tab-next]")
+      && document.activeElement?.matches('#device-config-panel [data-path="_name"]')) {
+    event.preventDefault();
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  const tab = event.target.closest('[role="tab"][data-device-tab]');
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const index = DEVICE_PROFILE_TABS.findIndex(([key]) => key === tab.dataset.deviceTab);
+  if (index < 0) return;
+  const next = event.key === "Home" ? 0
+    : event.key === "End" ? DEVICE_PROFILE_TABS.length - 1
+      : (index + (event.key === "ArrowRight" ? 1 : -1) + DEVICE_PROFILE_TABS.length) % DEVICE_PROFILE_TABS.length;
+  event.preventDefault();
+  selectDeviceProfileTab(DEVICE_PROFILE_TABS[next][0], true);
+});
+
 document.addEventListener("input", (event) => {
   const input = event.target;
   if (input.matches("#device-config-panel [data-instance-device-num]")) {
@@ -1989,7 +2044,8 @@ document.addEventListener("change", (event) => {
       render();
       return;
     }
-    setPath(target, input.dataset.path, input.type === "checkbox" ? input.checked : value);
+    const storedValue = input.dataset.path === "lorawan.flushDownlinkQueue" ? value === "true" : input.type === "checkbox" ? input.checked : value;
+    setPath(target, input.dataset.path, storedValue);
     if (input.dataset.path === "dataDirection") {
       applyConnection(device, state.config.connections[state.config.deviceConnections[state.selectedDevice]], state.config.deviceConnections[state.selectedDevice]);
       render();
@@ -2068,6 +2124,18 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  const profileTab = event.target.closest("[data-device-tab]");
+  if (profileTab) {
+    selectDeviceProfileTab(profileTab.dataset.deviceTab, true);
+    return;
+  }
+  if (event.target.closest("[data-device-tab-next]")) {
+    const activeTab = state.deviceProfileTabs[state.selectedDevice] || DEVICE_PROFILE_TABS[0][0];
+    const index = DEVICE_PROFILE_TABS.findIndex(([key]) => key === activeTab);
+    if (index >= 0 && index < DEVICE_PROFILE_TABS.length - 1) selectDeviceProfileTab(DEVICE_PROFILE_TABS[index + 1][0], true);
+    return;
+  }
+
   const panelToggle = event.target.closest("[data-panel-toggle]");
   if (panelToggle) {
     const expanded = panelToggle.getAttribute("aria-expanded") !== "true";
@@ -2081,10 +2149,6 @@ document.addEventListener("click", async (event) => {
       state.expandedZoneDevices[`${state.selectedZone}::${panelToggle.dataset.deviceProfile}`] = expanded;
       panelToggle.closest(".object-card").querySelector(".object-card-body").hidden = !expanded;
       panelToggle.closest(".object-card").classList.toggle("is-expanded", expanded);
-    } else if (panelToggle.dataset.panelToggle === "device") {
-      state.expandedDevices[state.selectedDevice] = expanded;
-      $("#device-config-panel").hidden = !expanded;
-      panelToggle.closest(".device-card").classList.toggle("is-expanded", expanded);
     } else {
       const objectName = panelToggle.dataset.objectName;
       const objectKey = `${state.selectedDevice}::${objectName}`;
@@ -2145,7 +2209,6 @@ document.addEventListener("click", async (event) => {
           showNotice(`Could not find an available ${missingOffsets.join(" or ")} instance number. Check existing allocations and enter a number.`, "error");
         }
         state.newDeviceProfiles.add(name);
-        state.expandedDevices[name] = true;
         state.selectedDevice = name;
         if (!stayOnCategoryPage) state.selectedView = "device";
         break;
@@ -2154,7 +2217,7 @@ document.addEventListener("click", async (event) => {
         if (device && confirm(`Remove device profile '${state.selectedDevice}' and its objects?`)) {
           delete state.config.deviceProfiles[state.selectedDevice];
           delete state.config.deviceConnections[state.selectedDevice];
-          delete state.expandedDevices[state.selectedDevice];
+          delete state.deviceProfileTabs[state.selectedDevice];
           for (const key of Object.keys(state.expandedObjects)) {
             if (key.startsWith(`${state.selectedDevice}::`)) delete state.expandedObjects[key];
           }
@@ -2395,7 +2458,6 @@ document.addEventListener("click", async (event) => {
       state.config.deviceConnections = importedConnections.deviceConnections;
       inferNetworkFromProfiles(imported);
       syncAssignedConnections();
-      state.expandedDevices = {};
       state.expandedObjects = {};
       state.selectedDevice = Object.keys(imported)[0] || null;
       state.selectedView = "device";
@@ -2567,7 +2629,6 @@ $("#import-file").addEventListener("change", async (event) => {
       }
       if (mqttSettings.autoConnect !== undefined) $("#mqtt-auto-connect").checked = mqttSettings.autoConnect === true;
     }
-    state.expandedDevices = {};
     state.expandedObjects = {};
     state.selectedDevice = Object.keys(candidate.deviceProfiles)[0] || null;
     state.selectedView = "device";

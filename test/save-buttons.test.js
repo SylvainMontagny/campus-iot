@@ -37,7 +37,8 @@ test("save buttons appear at the requested sections", () => {
   const { context, elements } = createEditor();
   vm.runInContext("renderGlobal(); renderDevice(); renderScheduleGlobal(); renderZone();", context);
   assert.match(elements["#global-form"].innerHTML, /data-action="test-connection">Test<\/button><button class="button button-primary" type="button" data-save-config>Save<\/button>/);
-  assert.match(elements["#device-editor"].innerHTML, /class="object-list">[\s\S]*?<\/div>\s*<div class="section-save-actions">[\s\S]*?data-save-config[\s\S]*?<\/div>\s*<section class="previous-values"/);
+  assert.match(elements["#device-editor"].innerHTML, /data-device-tab-save hidden>[\s\S]*?data-save-config/);
+  assert.equal((elements["#device-editor"].innerHTML.match(/data-save-config/g) || []).length, 1);
   const schedule = elements["#schedule-global-editor"].innerHTML;
   assert.equal((schedule.match(/data-conf-key=/g) || []).length, 2);
   assert.equal((schedule.match(/data-save-config/g) || []).length, 2);

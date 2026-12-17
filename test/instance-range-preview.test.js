@@ -147,6 +147,7 @@ test("custom number is checked against the maximum as either input changes", () 
 test("availability tables show all profiles, gaps, manual instances and overlapping reservations", () => {
   const { context } = createPreview();
   vm.runInContext(`
+    state.selectedDevice = "current";
     const profile = (offsetAV, instanceRangeAV, offsetBV, instanceRangeBV, maxDevNum, objects = {}) => ({
       identity: { maxDevNum }, bacnet: { offsetAV, instanceRangeAV, offsetBV, instanceRangeBV, objects }
     });
@@ -169,18 +170,23 @@ test("availability tables show all profiles, gaps, manual instances and overlapp
     row(25, 29, "Available", "available"),
     row(30, 30, "sensor&lt;&amp;", "reserved"),
     row(31, 39, "Available", "available"),
-    row(40, 49, "current", "reserved"),
+    row(40, 49, "current", "current"),
     row(50, 4194302, "Available", "available")
   ].join("")));
   const bv = vm.runInContext('instanceAvailabilityHtml("BV")', context);
   assert.ok(bv.includes([
     row(0, 3, "sensor&lt;&amp;", "reserved"),
     row(4, 9, "Available", "available"),
-    row(10, 13, "current", "reserved"),
+    row(10, 13, "current", "current"),
     row(14, 4194300, "Available", "available"),
     row(4194301, 4194302, "overlap", "reserved")
   ].join("")));
   assert.doesNotMatch(bv, /<td>empty<\/td>/);
+  vm.runInContext('state.selectedDevice = "sensor<&"', context);
+  const switched = vm.runInContext('instanceAvailabilityHtml("AV")', context);
+  assert.ok(switched.includes(row(10, 19, "sensor&lt;&amp;", "current")));
+  assert.ok(switched.includes(row(30, 30, "sensor&lt;&amp;", "current")));
+  assert.ok(switched.includes(row(40, 49, "current", "reserved")));
 });
 
 test("availability covers an empty or fully reserved space and reports invalid profiles", () => {
@@ -219,10 +225,10 @@ test("availability tables update the current allocation as fields are edited", (
     preview.input({ path, value }, false);
   };
   change("bacnet.offsetAV", "10");
-  assert.match(html("AV"), /instance-reserved"><td>10<\/td><td>109<\/td><td>loraDeviceA<\/td>/);
+  assert.match(html("AV"), /instance-current"><td>10<\/td><td>109<\/td><td>loraDeviceA<\/td>/);
   change("identity.maxDevNum", "2");
-  assert.match(html("AV"), /instance-reserved"><td>10<\/td><td>29<\/td><td>loraDeviceA<\/td>/);
-  assert.match(html("BV"), /instance-reserved"><td>200<\/td><td>209<\/td><td>loraDeviceA<\/td>/);
+  assert.match(html("AV"), /instance-current"><td>10<\/td><td>29<\/td><td>loraDeviceA<\/td>/);
+  assert.match(html("BV"), /instance-current"><td>200<\/td><td>209<\/td><td>loraDeviceA<\/td>/);
   change("bacnet.instanceRangeBV", "0");
   assert.doesNotMatch(html("BV"), /instance-reserved/);
   change("bacnet.offsetAV", "");
@@ -243,8 +249,8 @@ test("editing a manual instance refreshes the current profile reservation", () =
     } };
   `, preview.context);
   preview.changeManualInstance("manual", "4");
-  assert.match(preview.availability[0].innerHTML, /instance-reserved"><td>4<\/td><td>4<\/td><td>loraDeviceA<\/td>/);
-  assert.doesNotMatch(preview.availability[0].innerHTML, /instance-reserved"><td>2<\/td>/);
+  assert.match(preview.availability[0].innerHTML, /instance-current"><td>4<\/td><td>4<\/td><td>loraDeviceA<\/td>/);
+  assert.doesNotMatch(preview.availability[0].innerHTML, /instance-current"><td>2<\/td>/);
 });
 
 test("new profiles start at the first free AV and BV instance, including manual reservations", () => {

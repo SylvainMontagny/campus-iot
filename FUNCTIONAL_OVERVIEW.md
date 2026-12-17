@@ -16,7 +16,7 @@ The application runs as a Node.js web server (Node.js 20 or later) and serves it
 - **Downlink control:** Compares mapped device or BMS values according to each object’s configured policy, selects a LoRaWAN port and publishes a network-server-specific downlink when a policy is met.
 - **Class C polling:** For devices already seen through MQTT, periodically rereads eligible downlink values from the BMS and sends a downlink when the configured change policy requires it.
 - **Zones and schedules:** Retrieves iCalendar events, applies zone rules and updates BACnet schedules. For REST-connected controllers, it also maintains schedule-output analog values and bindings to device objects.
-- **Configuration management:** Edits, validates, saves, imports and exports device profiles, BMS connections, MQTT settings and zone/schedule settings.
+- **Configuration management:** Edits, validates, saves, imports and exports device profiles, BMS connections, MQTT settings and zone/schedule settings. The device profile section organizes settings into LoRaWAN, LoRaWAN to BACnet, BACnet and Overview tabs, with object mappings, BMS objects and diagnostics on their respective tabs.
 - **Authentication and diagnostics:** Optionally protects the interface and APIs with a password; shows MQTT status, received messages and application logs.
 - **Payload-name catalogue:** Learns decoded payload field names from supported uplinks and makes the accumulated names available to the configuration editor.
 
