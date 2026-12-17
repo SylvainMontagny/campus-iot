@@ -380,4 +380,8 @@ button { cursor: pointer; }
 .instance-range-table th { background: #f3f5f7; font-weight: 700; color: #526259; font-size: 11px; }
 .instance-range-table td { color: #35443b; font-size: 12px; }
 .instance-range-table tr:last-child td { border-bottom: 0; }
+.instance-range-table caption { padding: 6px 0; text-align: left; font-weight: 700; }
+.instance-range-table tr.instance-available td { background: #d9f2df; }
+.instance-range-table tr.instance-reserved td { background: #f9dada; }
+.instance-availability-error { color: #a52c2c; margin: 0; }
 .instance-range-number { width: 65px; padding: 3px; border: 1px solid #d8e1da; border-radius: 2px; font-family: var(--mono); font-size: 12px; }

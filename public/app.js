@@ -275,6 +275,12 @@ function makeDevice(name, connectionName) {
     bacnet: { offsetAV: 0, offsetBV: 0, instanceRangeAV: 10, instanceRangeBV: 0, objects: {} },
     mqtt: { topicDownlink: {} }
   };
+  for (const type of ["AV", "BV"]) {
+    const availability = instanceAvailability(type);
+    device.bacnet[`offset${type}`] = availability.invalidProfiles.length
+      ? ""
+      : (availability.rows.find((row) => row.available)?.start ?? "");
+  }
   state.config.deviceConnections[name] = connectionName || "";
   if (connectionName) applyConnection(device, state.config.connections[connectionName], connectionName);
   return device;
@@ -382,6 +388,55 @@ function instanceRangeTablesHtml(deviceName) {
   </section>`;
 }
 
+function instanceAvailability(type, currentProfile) {
+  const maxInstance = 4194302;
+  const objectType = type === "AV" ? "analogValue" : "binaryValue";
+  const reservations = [];
+  const invalidProfiles = new Set();
+  for (const [name, savedDevice] of Object.entries(state.config.deviceProfiles)) {
+    const device = name === state.selectedDevice && currentProfile ? currentProfile : savedDevice;
+    const offset = device?.bacnet?.[`offset${type}`];
+    const range = device?.bacnet?.[`instanceRange${type}`];
+    const count = device?.identity?.maxDevNum;
+    if (![offset, range, count].every((value) => Number.isSafeInteger(value) && value >= 0)) {
+      invalidProfiles.add(name);
+    } else if (range > 0 && count > 0 && offset <= maxInstance) {
+      const end = Math.min(maxInstance, offset + range * count - 1);
+      reservations.push({ start: offset, end, name });
+    }
+    for (const object of Object.values(device?.bacnet?.objects || {})) {
+      if (object?.objectType !== objectType || object.assignementMode !== "manual") continue;
+      if (!Number.isSafeInteger(object.instanceNum) || object.instanceNum < 0) {
+        invalidProfiles.add(name);
+      } else if (object.instanceNum <= maxInstance) {
+        reservations.push({ start: object.instanceNum, end: object.instanceNum, name });
+      }
+    }
+  }
+  reservations.sort((a, b) => a.start - b.start || a.end - b.end);
+  const rows = [];
+  let next = 0;
+  const addRow = (start, end, name, available) => rows.push({ start, end, name, available });
+  for (const reservation of reservations) {
+    if (reservation.start > next) addRow(next, reservation.start - 1, "Available", true);
+    addRow(reservation.start, reservation.end, reservation.name, false);
+    next = Math.max(next, reservation.end + 1);
+  }
+  if (next <= maxInstance) addRow(next, maxInstance, "Available", true);
+  return { rows, invalidProfiles: [...invalidProfiles] };
+}
+
+function instanceAvailabilityHtml(type, currentProfile) {
+  const { rows, invalidProfiles } = instanceAvailability(type, currentProfile);
+  if (invalidProfiles.length) {
+    return `<p class="instance-availability-error">Availability cannot be determined: invalid ${type} allocation in ${escapeHtml(invalidProfiles.join(", "))}.</p>`;
+  }
+  const body = rows.map(({ start, end, name, available }) =>
+    `<tr class="${available ? "instance-available" : "instance-reserved"}"><td>${start}</td><td>${end}</td><td>${escapeHtml(name)}</td></tr>`
+  ).join("");
+  return `<div class="instance-range-section"><table class="instance-range-table"><caption>${type} instance availability</caption><thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Device profile name</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
 function updateInstanceRangeTables() {
   const panel = $("#device-config-panel");
   if (!panel) return;
@@ -405,6 +460,21 @@ function updateInstanceRangeTables() {
       cell.textContent = instanceRangeText(numberOf(offset), numberOf(range), deviceNum);
     }
   });
+  const device = state.config?.deviceProfiles[state.selectedDevice];
+  if (device) {
+    const currentProfile = {
+      ...device,
+      identity: { ...device.identity, maxDevNum: maxDevices },
+      bacnet: { ...device.bacnet }
+    };
+    for (const type of ["AV", "BV"]) {
+      currentProfile.bacnet[`offset${type}`] = numberOf(panel.querySelector(`[data-path="bacnet.offset${type}"]`).value);
+      currentProfile.bacnet[`instanceRange${type}`] = numberOf(panel.querySelector(`[data-path="bacnet.instanceRange${type}"]`).value);
+    }
+    panel.querySelectorAll("[data-instance-availability]").forEach((element) => {
+      element.innerHTML = instanceAvailabilityHtml(element.dataset.instanceAvailability, currentProfile);
+    });
+  }
 }
 
 // Device profile editor: applies BMS connection and network-server settings to one profile.
@@ -679,7 +749,9 @@ function renderDevice() {
     `<div class="field-row">${inputField("Maximum number of this device", "identity.maxDevNum", device.identity?.maxDevNum, { type: "number", min: 0, step: 1 })}</div>`,
     `<div class="field-row">${selectField("Flush downlink queue", "lorawan.flushDownlinkQueue", String(Boolean(device.lorawan?.flushDownlinkQueue)), [["false", "No"], ["true", "Yes"]])}</div>`,
     `<div class="field-pair">${inputField("First AV instance number", "bacnet.offsetAV", device.bacnet.offsetAV, { type: "number", min: 0, step: 1 })}${inputField("Number of AV for each device", "bacnet.instanceRangeAV", device.bacnet.instanceRangeAV, { type: "number", min: 0, step: 1 })}</div>`,
-    `<div class="field-pair">${inputField("First BV instance number", "bacnet.offsetBV", device.bacnet.offsetBV, { type: "number", min: 0, step: 1 })}${inputField("Number of BV for each device", "bacnet.instanceRangeBV", device.bacnet.instanceRangeBV ?? 0, { type: "number", min: 0, step: 1 })}</div>`
+    `<div class="field-row" data-instance-availability="AV">${instanceAvailabilityHtml("AV")}</div>`,
+    `<div class="field-pair">${inputField("First BV instance number", "bacnet.offsetBV", device.bacnet.offsetBV, { type: "number", min: 0, step: 1 })}${inputField("Number of BV for each device", "bacnet.instanceRangeBV", device.bacnet.instanceRangeBV ?? 0, { type: "number", min: 0, step: 1 })}</div>`,
+    `<div class="field-row" data-instance-availability="BV">${instanceAvailabilityHtml("BV")}</div>`
   ];
   let actilityFields = "";
   if (device.lorawan.networkServer === "actility" && hasDownlink(device)) {
@@ -1887,6 +1959,7 @@ document.addEventListener("change", (event) => {
       target.instanceNum = nextInstanceOffset(device, value, objectName);
     }
     if (["objectType", "assignementMode", "downlinkStrategy"].includes(input.dataset.path)) renderDevice();
+    else if (objectName && input.dataset.path === "instanceNum" && target.assignementMode === "manual") updateInstanceRangeTables();
   }
 });
 
@@ -2027,6 +2100,10 @@ document.addEventListener("click", async (event) => {
         const name = `${base}${letters(index)}`;
         const connectionName = state.selectedConnection || Object.keys(state.config.connections)[0] || "";
         state.config.deviceProfiles[name] = makeDevice(name, connectionName);
+        const missingOffsets = ["AV", "BV"].filter((type) => state.config.deviceProfiles[name].bacnet[`offset${type}`] === "");
+        if (missingOffsets.length) {
+          showNotice(`Could not find an available ${missingOffsets.join(" or ")} instance number. Check existing allocations and enter a number.`, "error");
+        }
         state.newDeviceProfiles.add(name);
         state.expandedDevices[name] = true;
         state.selectedDevice = name;

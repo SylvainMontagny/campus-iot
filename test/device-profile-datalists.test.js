@@ -79,3 +79,24 @@ test("device profile message logs render the class C downlink option", () => {
   `, context);
   assert.match(container.innerHTML, /data-debug="classCDownlink" checked><span>Class C downlink<\/span>/);
 });
+
+test("device profile places AV and BV availability tables below their respective fields", () => {
+  const { context, container } = createEditorContext();
+  vm.runInContext(`
+    state.config = {
+      connections: {}, deviceConnections: {},
+      deviceProfiles: {
+        sensor: {
+          identity: { maxDevNum: 10 }, controller: { debug: [] }, lorawan: { class: "A", networkServer: "tts" },
+          bacnet: { objects: {}, offsetAV: 0, offsetBV: 0, instanceRangeAV: 10, instanceRangeBV: 0 }
+        }
+      }
+    };
+    state.selectedDevice = "sensor";
+    renderDevice();
+  `, context);
+  const html = container.innerHTML;
+  const positions = ["First AV instance number", "Number of AV for each device", "AV instance availability", "First BV instance number", "Number of BV for each device", "BV instance availability"].map((text) => html.indexOf(text));
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
+});
