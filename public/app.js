@@ -23,6 +23,7 @@
 
 // UI helper: selects the first element matching a CSS selector.
 const $ = (selector) => document.querySelector(selector);
+const bmsTests = new WeakMap();
 const apiFetch = async (...args) => {
   const response = await fetch(...args);
   const requestUrl = new URL(typeof args[0] === "string" ? args[0] : args[0].url, window.location.href);
@@ -658,9 +659,10 @@ function renderNavigation() {
     ? `<span class="warning-sign" title="${escapeHtml(state.config.connections[name].status.warning)}" aria-label="Warning">⚠</span>` : "";
   // BMS connection navigation: renders the connection's test status indicator.
   const statusDot = (name) => {
-    const status = state.config.connections[name]?.status?.state;
+    const result = state.config.connections[name]?.status;
+    const status = result?.state;
     return status
-      ? `<span class="nav-status-dot ${status === "error" ? "is-disconnected" : "is-connected"}" title="${status === "error" ? "Unreachable" : status === "limited" ? "Connected (limited)" : "Connected"}" aria-hidden="true"></span>` : "";
+      ? `<span class="nav-status-dot ${status === "testing" ? "is-connecting" : status === "error" ? "is-disconnected" : "is-connected"}" title="${escapeHtml(status === "testing" ? "Testing" : status === "error" ? result.error || "Unreachable" : status === "limited" ? "Connected (limited)" : "Connected")}" aria-hidden="true"></span>` : "";
   };
   $("#connection-navigation").innerHTML = connections.map(([name]) => `
     <button class="device-nav-item connection-nav-item${state.selectedView === "global" && name === state.selectedConnection ? " is-selected" : ""}" type="button" data-select-connection="${escapeHtml(name)}">
@@ -1396,6 +1398,10 @@ function syncAssignedConnections() {
 function setConnectionValue(path, value) {
   const connection = state.config.connections[state.selectedConnection];
   if (!connection) return;
+  if (connection[path] !== value) {
+    bmsTests.delete(connection);
+    delete connection.status;
+  }
   setPath(connection, path, value);
   applyConnectionToAssignedDevices(state.selectedConnection);
   render();
@@ -1619,6 +1625,7 @@ async function loadVersion() {
 
 // Application startup: loads saved configuration and initializes the configuration editors.
 async function loadConfig() {
+  let loaded = false;
   try {
     const response = await apiFetch("/api/config");
     if (!response.ok) throw new Error("Configuration endpoint unavailable");
@@ -1628,13 +1635,46 @@ async function loadConfig() {
     state.config.deviceProfiles ||= {};
     state.config.zonesSchedules = normalizeZonesSchedules(mergeZones(state.config.zonesSchedules || defaultZonesSchedules()));
     for (const deviceName of Object.keys(state.config.deviceProfiles)) state.config.deviceConnections[deviceName] ||= "";
+    loaded = true;
   } catch (error) {
     state.config = defaultConfig();
     showNotice("The server could not be reached. Changes will not persist until it is running.", "error");
   }
   state.configLoaded = true;
   inferNetworkWhenUnsaved();
+  if (loaded) {
+    for (const connection of Object.values(state.config.connections)) connection.status = { state: "testing" };
+  }
   render();
+  if (loaded) {
+    for (const connection of Object.values(state.config.connections)) testConnection(connection);
+  }
+}
+
+async function testConnection(connection, { notify = false } = {}) {
+  const test = {};
+  bmsTests.set(connection, test);
+  const { status, ...connectionSettings } = connection;
+  connection.status = { state: "testing" };
+  renderNavigation();
+  renderCategoryPage();
+  if (notify) showNotice("Testing BMS connection…", "success");
+  try {
+    const response = await apiFetch("/api/bms/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(connectionSettings) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "BMS connection test failed.");
+    if (bmsTests.get(connection) !== test || !Object.values(state.config.connections).includes(connection)) return;
+    connection.status = result.warning
+      ? { state: "limited", warning: result.warning, testedAt: new Date().toISOString() }
+      : { state: "ok", testedAt: new Date().toISOString() };
+    if (notify) showNotice(result.message, "success", { warning: result.warning });
+  } catch (error) {
+    if (bmsTests.get(connection) !== test || !Object.values(state.config.connections).includes(connection)) return;
+    connection.status = { state: "error", error: error.message, testedAt: new Date().toISOString() };
+    if (notify) showNotice(error.message, "error");
+  }
+  renderNavigation();
+  renderCategoryPage();
 }
 
 // MQTT status UI: displays broker state and enables or disables connection actions.
@@ -2141,22 +2181,7 @@ document.addEventListener("click", async (event) => {
       case "test-connection": {
         const connection = state.config.connections[state.selectedConnection];
         if (!connection) break;
-        const name = state.selectedConnection;
-        showNotice("Testing BMS connection…", "success");
-        const { status: previousStatus, ...connectionSettings } = connection;
-        try {
-          const response = await apiFetch("/api/bms/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(connectionSettings) });
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.error || "BMS connection test failed.");
-          connection.status = result.warning
-            ? { state: "limited", warning: result.warning, testedAt: new Date().toISOString() }
-            : { state: "ok", testedAt: new Date().toISOString() };
-          showNotice(result.message, "success", { warning: result.warning });
-        } catch (error) {
-          connection.status = { state: "error", testedAt: new Date().toISOString() };
-          showNotice(error.message, "error");
-        }
-        render();
+        await testConnection(connection, { notify: true });
         break;
       }
       case "sort-previous-values": {

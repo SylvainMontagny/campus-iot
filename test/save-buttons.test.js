@@ -73,3 +73,73 @@ test("existing-schedule zones show only a BACnet schedule ID while preserving th
   assert.match(elements["#zone-editor"].innerHTML, /data-zone-field="scheduleName" type="text" value="zone"/);
   assert.doesNotMatch(elements["#zone-editor"].innerHTML, /data-zone-field="scheduleID"/);
 });
+
+test("startup tests every saved BMS connection and replaces stale status independently", async () => {
+  const { context } = createEditor();
+  const requests = [];
+  context.URL = URL;
+  context.setInterval = () => {};
+  context.window = { location: { href: "http://localhost/" } };
+  context.fetch = async (url, options) => {
+    if (url === "/api/config") return { ok: true, json: async () => ({
+      connections: {
+        online: { protocol: "bacnet", ipAddress: "10.0.0.1", status: { state: "error" } },
+        limited: { protocol: "bacnet", ipAddress: "10.0.0.2" },
+        offline: { protocol: "bacnet", ipAddress: "10.0.0.3", status: { state: "ok" } }
+      }, deviceProfiles: {}, deviceConnections: {}
+    }) };
+    return new Promise((resolve) => requests.push({ settings: JSON.parse(options.body), resolve }));
+  };
+  vm.runInContext(`
+    render = () => {}; renderNavigation = () => {}; renderCategoryPage = () => {}; inferNetworkWhenUnsaved = () => {};
+    loadMqttSettings = () => {}; loadVersion = () => {}; clearLog = () => {}; refreshMqtt = () => {};
+    refreshPayloadCatalog = async () => {};
+  `, context);
+  await vm.runInContext("initializeApplication()", context);
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests.map(({ settings }) => settings.ipAddress), ["10.0.0.1", "10.0.0.2", "10.0.0.3"]);
+  assert.ok(requests.every(({ settings }) => !("status" in settings)));
+  assert.equal(vm.runInContext("state.config.connections.offline.status.state", context), "testing");
+  requests[0].resolve({ ok: true, json: async () => ({ message: "Connected" }) });
+  requests[1].resolve({ ok: true, json: async () => ({ message: "Connected", warning: "Limited" }) });
+  requests[2].resolve({ ok: false, json: async () => ({ error: "Cannot reach the BMS" }) });
+  await new Promise(setImmediate);
+  assert.equal(vm.runInContext("state.config.connections.online.status.state", context), "ok");
+  assert.equal(vm.runInContext("state.config.connections.limited.status.warning", context), "Limited");
+  assert.equal(vm.runInContext("state.config.connections.offline.status.error", context), "Cannot reach the BMS");
+  assert.equal(vm.runInContext("state.config.connections.offline.status.state", context), "error");
+});
+
+test("a newer manual test or edited settings cannot be overwritten by an older startup test", async () => {
+  const { context } = createEditor();
+  const requests = [];
+  context.URL = URL;
+  context.window = { location: { href: "http://localhost/" } };
+  context.fetch = () => new Promise((resolve) => requests.push(resolve));
+  vm.runInContext("render = () => {}; renderNavigation = () => {}; renderCategoryPage = () => {}; showNotice = () => {}; applyConnectionToAssignedDevices = () => {};", context);
+  const first = vm.runInContext("testConnection(state.config.connections.bms)", context);
+  const manual = vm.runInContext("testConnection(state.config.connections.bms, { notify: true })", context);
+  requests[1]({ ok: true, json: async () => ({ message: "Connected" }) });
+  await manual;
+  requests[0]({ ok: false, json: async () => ({ error: "Old failure" }) });
+  await first;
+  assert.equal(vm.runInContext("state.config.connections.bms.status.state", context), "ok");
+
+  const pending = vm.runInContext("testConnection(state.config.connections.bms)", context);
+  vm.runInContext('setConnectionValue("ipAddress", "10.0.0.10")', context);
+  requests[2]({ ok: true, json: async () => ({ message: "Connected" }) });
+  await pending;
+  assert.equal(vm.runInContext("state.config.connections.bms.status", context), undefined);
+});
+
+test("BMS navigation displays testing and failure states without reporting a connection", () => {
+  const { context, elements } = createEditor();
+  for (const selector of [".rail-title-bms", ".rail-title-lorawan", ".rail-title-zones", "[data-select-view='mqtt']", "#live-logs-button"]) {
+    elements[selector] = { classList: { toggle() {} } };
+  }
+  vm.runInContext('state.config.connections.bms.status = { state: "testing" }; renderNavigation();', context);
+  assert.match(elements["#connection-navigation"].innerHTML, /is-connecting" title="Testing"/);
+  vm.runInContext('state.config.connections.bms.status = { state: "error", error: "Cannot reach <BMS>" }; renderNavigation();', context);
+  assert.match(elements["#connection-navigation"].innerHTML, /is-disconnected" title="Cannot reach &lt;BMS&gt;"/);
+});
