@@ -811,7 +811,7 @@ function renderDevice() {
   };
 
   container.innerHTML = `
-    <div class="section-heading device-heading"><div><h2>LoRaWAN device profile configuration</h2></div></div>
+    <div class="section-heading device-heading"><div><h2>Device profile configuration</h2></div></div>
     <section class="device-card">
       <div class="panel-heading-row">
         <div class="device-profile-summary">
