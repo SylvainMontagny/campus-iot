@@ -124,6 +124,7 @@ button { cursor: pointer; }
 .content { width: 100%; max-width: 1170px; margin: 0 auto; padding: 36px clamp(22px, 4vw, 60px) 28px; }
 .category-page[hidden] { display: none; }
 .category-page { padding: 19px 21px 21px; border-top: 3px solid var(--forest); }
+.category-section-image { display: block; width: 50%; height: auto; margin: 0 auto 18px; border-radius: 2px; }
 .category-list { display: grid; gap: 7px; }
 .category-list-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 13px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 3px; text-align: left; }
 .category-list-copy { min-width: 0; display: grid; gap: 4px; }

@@ -718,6 +718,7 @@ function renderCategoryPage() {
   if (!page) return;
 
   container.innerHTML = `
+    ${state.selectedView === "bms-home" ? `<img class="category-section-image" src="/images/bacnet-connections.png" alt="Campus IoT connected to a BACnet controller through BACnet">` : ""}
     ${page.title ? `<div class="section-heading"><div><h2>${page.title}</h2></div></div>` : ""}
     <div class="category-list">${page.items.join("") || `<div class="empty-objects">${page.empty}</div>`}</div>
     ${page.addAction ? `<button class="add-device-button category-add" type="button" data-action="${page.addAction}"><span aria-hidden="true">+</span> ${page.addLabel}</button>` : ""}
