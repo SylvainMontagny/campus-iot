@@ -1762,11 +1762,6 @@ function setMqttStatus(status) {
   const dot = document.createElement("span");
   dot.className = `state-dot ${dotClass}`;
   header.replaceChildren(dot, document.createTextNode(headerLabel));
-  const stateClass = connectionState === "connected" ? "is-connected" : connectionState === "connecting" ? "is-connecting" : "is-disconnected";
-  const sectionState = $("#mqtt-section-state");
-  sectionState.textContent = labels[connectionState] || connectionState;
-  sectionState.classList.remove("is-connected", "is-connecting", "is-disconnected");
-  sectionState.classList.add(stateClass);
   const navDot = $("#mqtt-nav-dot");
   navDot.classList.toggle("is-connected", connectionState === "connected");
   navDot.classList.toggle("is-connecting", connectionState === "connecting");
