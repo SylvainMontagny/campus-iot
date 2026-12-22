@@ -44,7 +44,7 @@ test("accepts and parses a valid iCalendar response", async () => {
 
   assert.equal(
     await testIcalUrl("https://example.org/events.ics", { client, timeZone: "UTC", now: new Date("2030-10-14T08:00:00Z") }),
-    "iCalendar URL tested successfully.\nEvents: 4\nFirst events:\nFirst event from 14/10 09:00 to 14/10 10:00\nSecond event from 15/10 09:00 to 15/10 10:00\nThird event from 16/10 09:00 to 16/10 10:00"
+    "iCalendar URL tested successfully.\nEvents: 4\nFirst events:\nFirst event from 14 oct 09:00 to 14 oct 10:00\nSecond event from 15 oct 09:00 to 15 oct 10:00\nThird event from 16 oct 09:00 to 16 oct 10:00"
   );
   assert.equal(requestedUrl, "https://example.org/events.ics");
 });
@@ -56,7 +56,7 @@ test("uses the ADE suffix and limits the preview to the configured horizon", asy
     client, timeZone: "UTC", now: new Date("2030-10-14T09:30:00Z"), nbrDaysPreview: 2, addSuffixToAdeURL: true
   });
   assert.equal(requestedUrl, "https://example.org/events.ics?x=1&lastDate=2030-10-16");
-  assert.equal(message, "iCalendar URL tested successfully.\nEvents: 3\nFirst events:\nFirst event from 14/10 09:00 to 14/10 10:00\nSecond event from 15/10 09:00 to 15/10 10:00\nThird event from 16/10 09:00 to 16/10 10:00");
+  assert.equal(message, "iCalendar URL tested successfully.\nEvents: 3\nFirst events:\nFirst event from 14 oct 09:00 to 14 oct 10:00\nSecond event from 15 oct 09:00 to 15 oct 10:00\nThird event from 16 oct 09:00 to 16 oct 10:00");
 });
 
 test("reports no events when all events are outside the window", async () => {
@@ -78,7 +78,7 @@ test("includes recurring occurrences in chronological order and excludes past an
   const message = await testIcalUrl("https://example.org/events.ics", {
     client, timeZone: "UTC", now: new Date("2030-10-14T09:00:00Z"), nbrDaysPreview: 2
   });
-  assert.match(message, /^iCalendar URL tested successfully\.\nEvents: 1\nFirst events:\nRecurring from 14\/10 \d\d:\d\d to 14\/10 \d\d:\d\d$/);
+  assert.match(message, /^iCalendar URL tested successfully\.\nEvents: 1\nFirst events:\nRecurring from 14 oct \d\d:\d\d to 14 oct \d\d:\d\d$/);
 });
 
 test("rejects invalid preview options", async () => {
@@ -95,9 +95,28 @@ test("formats dates and times in the zone's time zone across midnight and daylig
     "SUMMARY:DST", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
   const client = { get: async () => ({ data: content }) };
   const night = await testIcalUrl("https://example.org/events.ics", { client, timeZone: "Europe/Paris", now: new Date("2030-11-08T20:00:00Z") });
-  assert.match(night, /Night from 8\/11 23:45 to 9\/11 01:15/);
+  assert.match(night, /Night from 8 nov 23:45 to 9 nov 01:15/);
   const dst = await testIcalUrl("https://example.org/events.ics", { client, timeZone: "Europe/Paris", now: new Date("2031-03-30T00:00:00Z") });
-  assert.match(dst, /DST from 30\/3 01:30 to 30\/3 03:30/);
+  assert.match(dst, /DST from 30 mar 01:30 to 30 mar 03:30/);
+});
+
+test("uses lowercase three-letter month names for preview dates", async () => {
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  for (const [index, month] of months.entries()) {
+    const number = String(index + 1).padStart(2, "0");
+    const content = [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN",
+      "BEGIN:VEVENT", "UID:1", `DTSTART:2030${number}04T190000Z`, `DTEND:2030${number}04T230000Z`, "SUMMARY:First", "END:VEVENT",
+      "BEGIN:VEVENT", "UID:2", `DTSTART:2030${number}05T190000Z`, `DTEND:2030${number}05T230000Z`, "SUMMARY:Second", "END:VEVENT",
+      "END:VCALENDAR"
+    ].join("\r\n");
+    const message = await testIcalUrl("https://example.org/events.ics", {
+      client: { get: async () => ({ data: content }) },
+      timeZone: "UTC",
+      now: new Date(`2030-${number}-04T00:00:00Z`)
+    });
+    assert.equal(message, `iCalendar URL tested successfully.\nEvents: 2\nFirst events:\nFirst from 4 ${month} 19:00 to 4 ${month} 23:00\nSecond from 5 ${month} 19:00 to 5 ${month} 23:00`);
+  }
 });
 
 test("rejects a response that is not an iCalendar file", async () => {

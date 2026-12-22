@@ -100,6 +100,63 @@ test("save buttons appear at the requested sections", () => {
   assert.doesNotMatch(elements["#zone-editor"].innerHTML, /data-save-config/);
 });
 
+test("zones and schedules heading has no global configuration subtitle", () => {
+  const { context, elements } = createEditor();
+  vm.runInContext(`
+    state.selectedView = "schedule-global";
+    renderNavigation = () => {}; renderGlobal = () => {}; renderDevice = () => {};
+    renderScheduleGlobal = () => {}; renderZone = () => {}; renderCategoryPage = () => {};
+    render();
+  `, context);
+  assert.equal(elements["#page-title"].textContent, "Zones & Schedules");
+  assert.equal(elements["#page-description"].textContent, "");
+});
+
+test("schedule default settings panels start closed and expand independently across renders", async () => {
+  const { context, elements, handlers } = createEditor();
+  const render = () => {
+    vm.runInContext("renderScheduleGlobal()", context);
+    return elements["#schedule-global-editor"].innerHTML;
+  };
+  const expanded = (html, key) => {
+    const match = html.match(new RegExp(`data-advanced-key="${key}" aria-expanded="(true|false)"`));
+    assert.ok(match, `missing panel ${key}`);
+    return match[1] === "true";
+  };
+  const keys = ["icalToScheduleConf:basic", "global", "scheduleEventsConf:basic", "global-events"];
+  let html = render();
+  assert.doesNotMatch(html, /Global configuration [12]/);
+  assert.equal((html.match(/Default basic settings/g) || []).length, 2);
+  assert.equal((html.match(/Default advanced settings/g) || []).length, 2);
+  for (const section of html.split('class="config-section schedule-section schedule-global-config"').slice(1)) {
+    assert.ok(section.indexOf("Default basic settings") < section.indexOf("Default advanced settings"));
+    assert.ok(section.indexOf("Default advanced settings") < section.indexOf("Message logs"));
+  }
+  for (const key of keys) assert.equal(expanded(html, key), false);
+
+  const toggle = async (key, isExpanded) => {
+    const body = {};
+    const card = { querySelector: () => body, classList: { toggle() {} } };
+    const button = {
+      dataset: { panelToggle: "advanced", advancedKey: key },
+      getAttribute: () => String(isExpanded),
+      setAttribute() {},
+      querySelector: () => ({}),
+      closest: () => card
+    };
+    await handlers.click({ target: { closest: (selector) => selector === "[data-panel-toggle]" ? button : null } });
+    assert.equal(body.hidden, isExpanded);
+  };
+  await toggle(keys[0], false);
+  await toggle(keys[1], false);
+  await toggle(keys[2], false);
+  html = render();
+  assert.deepEqual(keys.map((key) => expanded(html, key)), [true, true, true, false]);
+  await toggle(keys[0], true);
+  html = render();
+  assert.deepEqual(keys.map((key) => expanded(html, key)), [false, true, true, false]);
+});
+
 test("top and section save buttons call the same save function", async () => {
   const { context, handlers } = createEditor();
   vm.runInContext("var saveCalls = 0; saveConfig = async () => { saveCalls += 1; };", context);
@@ -115,9 +172,11 @@ test("existing-schedule zones show only a BACnet schedule ID while preserving th
   vm.runInContext('render = () => renderZone(); renderZone();', context);
   assert.match(elements["#zone-editor"].innerHTML, /data-zone-field="scheduleName"/);
   assert.doesNotMatch(elements["#zone-editor"].innerHTML, /data-zone-field="scheduleID"/);
+  assert.doesNotMatch(elements["#zone-editor"].innerHTML, /Global configuration applied to this zone|data-zone-field="configuration"/);
   vm.runInContext('handleZoneField({ dataset: { zoneField: "configuration" }, value: EVENTS_CONF })', context);
   assert.doesNotMatch(elements["#zone-editor"].innerHTML, /data-zone-field="scheduleName"/);
   assert.match(elements["#zone-editor"].innerHTML, /data-zone-field="scheduleID"/);
+  assert.doesNotMatch(elements["#zone-editor"].innerHTML, /Global configuration applied to this zone|data-zone-field="configuration"/);
   vm.runInContext('handleZoneField({ dataset: { zoneField: "scheduleID" }, type: "number", value: "0" })', context);
   assert.match(elements["#zone-editor"].innerHTML, /data-zone-field="scheduleID" type="number" value="0"/);
   assert.equal(vm.runInContext("state.config.zonesSchedules.zones[0].scheduleName", context), "zone");

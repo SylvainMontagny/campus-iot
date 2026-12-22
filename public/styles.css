@@ -80,16 +80,6 @@ button { cursor: pointer; }
 .rail-title-mqtt .nav-status-dot, .rail-title-bms .nav-status-dot { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); }
 .device-navigation { display: grid; gap: 5px; }
 .device-navigation[hidden] { display: none; }
-.zone-nav-group { margin-bottom: 5px; }
-.zone-nav-heading { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #cbd9ce; border-radius: 3px; color: var(--forest); background: #edf4ed; font-size: 11px; font-weight: 700; text-align: left; }
-.zone-nav-heading:hover { background: #dceee3; }
-.zone-nav-heading:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
-.zone-nav-title { flex: 1; }
-.zone-nav-count { color: var(--muted); font-family: var(--mono); }
-.zone-nav-chevron { font-size: 16px; }
-.zone-nav-list { display: grid; gap: 5px; padding: 4px 0 4px 8px; }
-.zone-nav-list[hidden] { display: none; }
-.zone-nav-empty { margin: 4px; color: var(--muted); font-size: 11px; }
 .mqtt-log-tools { display: flex; align-items: center; gap: 10px; }
 .mqtt-glyph { color: #366a58; background: #d6e8db; font-weight: 500; }
 .nav-status-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: #aab5ad; }
@@ -111,7 +101,7 @@ button { cursor: pointer; }
 .device-nav-copy strong, .device-nav-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-nav-copy strong { font-size: 12px; }
 .device-nav-copy small { margin-top: 3px; color: var(--muted); font-size: 10px; }
-.device-nav-copy .zone-default-tag { display: inline; margin: 0 0 0 4px; font-weight: 400; font-style: italic; }
+.category-list-copy .zone-default-tag { display: inline; margin: 0 0 0 4px; font-weight: 400; font-style: italic; }
 .nav-chevron { color: #87968d; font-size: 21px; }
 .add-device-button { display: flex; align-items: center; gap: 8px; margin: 13px 4px; padding: 8px 5px; color: var(--forest); background: none; border: 0; text-align: left; font-size: 12px; font-weight: 700; }
 .add-device-button span { font-size: 19px; font-weight: 400; }
@@ -124,8 +114,7 @@ button { cursor: pointer; }
 .category-section-image { display: block; width: 50%; height: auto; margin: 0 auto 18px; border-radius: 2px; }
 .profile-category-image { width: 100%; }
 .category-list { display: grid; gap: 7px; }
-.bms-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 7px; }
-.profile-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 7px; }
+.bms-category-list, .profile-category-list, .schedule-zone-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 7px; }
 .category-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .profile-category-actions { justify-content: center; margin-bottom: 9px; }
 .profile-category-actions .category-add { margin: 0; }
@@ -141,6 +130,7 @@ button { cursor: pointer; }
 .category-list-status.is-connecting { background: #d59b28; box-shadow: 0 0 0 3px rgb(213 155 40 / 13%); }
 .category-list-item:hover { background: #f1f4ef; border-color: #b8c8be; }
 .category-add { margin: 15px 0 0; }
+.schedule-zone-add { margin: 0 0 12px; }
 .add-device-button.whois-add { margin: 0; padding: 0; white-space: nowrap; }
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 18px; margin-bottom: 27px; }
 .page-heading h1 { margin: 7px 0 5px; font-size: 26px; line-height: 1.2; letter-spacing: 0; }
@@ -230,6 +220,7 @@ button { cursor: pointer; }
 .device-tab[aria-selected="true"] { border-bottom-color: var(--forest); }
 .device-tab:focus-visible { outline: 2px solid #54927a; outline-offset: -2px; }
 .device-card-body [role="tabpanel"][hidden], .device-card-body [data-device-tab-save][hidden] { display: none; }
+#schedule-global-editor [role="tabpanel"][hidden] { display: none; }
 .profile-tab-intro { margin: 0 auto 20px; text-align: center; }
 .profile-tab-intro h3 { margin: 0 0 12px; font-size: 15px; }
 .profile-tab-intro img { display: block; width: 100%; max-width: 1000px; height: auto; margin: 0 auto; }
@@ -356,7 +347,6 @@ button { cursor: pointer; }
   #connection-navigation { display: grid; overflow: visible; }
   .add-profile-button { flex: 0 0 auto; margin: 4px 0 6px; }
   .device-nav-item { width: auto; min-width: 150px; flex: 0 0 auto; padding: 6px; }
-  .zone-nav-list .device-nav-item { width: 100%; min-width: 0; }
   .device-nav-item.is-selected { box-shadow: inset 0 -2px var(--forest); }
   .add-device-button { margin: 6px 0 0; padding: 3px 2px; }
   .content { padding: 22px 13px; }
@@ -369,9 +359,11 @@ button { cursor: pointer; }
   .category-section-image,
   .bms-category-actions,
   .bms-category-list,
-  .profile-category-list { width: 100%; }
+  .profile-category-list,
+  .schedule-zone-list { width: 100%; }
   .bms-category-list,
-  .profile-category-list { grid-template-columns: minmax(0, 1fr); }
+  .profile-category-list,
+  .schedule-zone-list { grid-template-columns: minmax(0, 1fr); }
   .schedule-section { padding: 15px; }
   .mqtt-log-entry { grid-template-columns: 1fr; gap: 5px; }
   .mqtt-log-meta { display: flex; justify-content: space-between; }

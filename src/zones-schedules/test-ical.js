@@ -25,14 +25,14 @@ async function testIcalUrl(url, { client = axios, timeout = TEST_TIMEOUT_MS, nbr
   let dateFormatter;
   try {
     if (typeof timeZone !== "string" || !timeZone) throw new RangeError();
-    dateFormatter = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    dateFormatter = new Intl.DateTimeFormat("en-US", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
     throw new Error("Time zone must be a valid IANA time zone");
   }
   const formatDate = (date) => {
     const parts = Object.fromEntries(dateFormatter.formatToParts(date).map(({ type, value }) => [type, value]));
-    return `${Number(parts.day)}/${Number(parts.month)} ${parts.hour}:${parts.minute}`;
+    return `${Number(parts.day)} ${parts.month.toLowerCase()} ${parts.hour}:${parts.minute}`;
   };
   const requestUrl = applyAdeUrlSuffix({ url: parsedUrl.href, nbrDaysPreview, addSuffixToAdeURL }, now);
 

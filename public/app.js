@@ -3,11 +3,11 @@
   selectedDevice: null,
   selectedConnection: null,
   selectedZone: null,
+  selectedScheduleTab: "icalToScheduleConf",
   selectedView: "mqtt",
   expandedObjects: {},
   expandedAdvanced: {},
   expandedZoneDevices: {},
-  expandedZoneGroups: {},
   deviceProfileTabs: {},
   instanceRangeDeviceNums: {},
   newDeviceProfiles: new Set(),
@@ -136,7 +136,7 @@ async function initializeAuthentication() {
 const ICAL_CONF = "icalToScheduleConf";
 const EVENTS_CONF = "scheduleEventsConf";
 const SCHEDULE_CONFIGS = [
-  [ICAL_CONF, "Manage LoRaWAN devices from ical calendar"],
+  [ICAL_CONF, "Control a zone from ical calendar"],
   [EVENTS_CONF, "Add events to an existing BACnet schedule object"]
 ];
 
@@ -630,6 +630,10 @@ function bmsConnectionState(connection) {
   return "unknown";
 }
 
+function zoneUsesDefaults(zone) {
+  return SCHEDULE_ROWS.flat().every((setting) => zone[setting] === undefined);
+}
+
 // Application navigation: renders profile, connection, zone, and page navigation state.
 function renderNavigation() {
   const entries = Object.entries(state.config.deviceProfiles);
@@ -666,25 +670,6 @@ function renderNavigation() {
   $("#live-logs-button").classList.toggle("is-active", state.selectedView === "log");
   const zones = state.config.zonesSchedules.zones;
   state.selectedZone = zones.length ? Math.min(Math.max(state.selectedZone ?? 0, 0), zones.length - 1) : null;
-  $("#zone-navigation").innerHTML = [
-    [ICAL_CONF, "Manage LoRaWAN devices"],
-    [EVENTS_CONF, "Add events to an existing schedule"]
-  ].map(([key, title]) => {
-    const expanded = Boolean(state.expandedZoneGroups[key]);
-    const group = zones.map((zone, index) => ({ zone, index })).filter(({ zone }) => confKeyOfZone(zone) === key);
-    const rows = group.map(({ zone, index }) => `
-      <button class="device-nav-item${state.selectedView === "zone" && index === state.selectedZone ? " is-selected" : ""}" type="button" data-select-zone="${index}">
-        <span class="device-nav-copy"><strong>${escapeHtml(zone.scheduleName)}${SCHEDULE_ROWS.flat().every((setting) => zone[setting] === undefined) ? ' <small class="zone-default-tag">Default config</small>' : ""}</strong><small>Occ: ${escapeHtml(String(zone.valueOccupied ?? state.config.zonesSchedules[key].defaults.valueOccupied))} · Unocc: ${escapeHtml(String(zone.valueUnOccupied ?? state.config.zonesSchedules[key].defaults.valueUnOccupied))}</small></span>
-        <span class="zone-toggle ${zone.excluded ? "is-off" : "is-on"}" title="${zone.excluded ? "Excluded" : "Included"}" aria-hidden="true"><i>${zone.excluded ? "✕" : "✓"}</i></span>
-        <span class="nav-chevron" aria-hidden="true">›</span>
-      </button>`).join("");
-    return `<section class="zone-nav-group">
-      <button class="zone-nav-heading" type="button" data-zone-group-toggle="${key}" aria-expanded="${expanded}" aria-controls="zone-group-${key}">
-        <span class="zone-nav-title">${escapeHtml(title)}</span><span class="zone-nav-count">${group.length}</span><span class="zone-nav-chevron" aria-hidden="true">${expanded ? "−" : "+"}</span>
-      </button>
-      <div id="zone-group-${key}" class="zone-nav-list"${expanded ? "" : " hidden"}>${rows || `<p class="zone-nav-empty">No zones yet.</p>`}</div>
-    </section>`;
-  }).join("");
   // BMS connection navigation: renders a warning marker when a connection has a warning.
   const warningSign = (name) => state.config.connections[name]?.status?.warning
     ? `<span class="warning-sign" title="${escapeHtml(state.config.connections[name].status.warning)}" aria-label="Warning">⚠</span>` : "";
@@ -1104,8 +1089,8 @@ function scheduleSettingRows(rows, valueOf, attribute, isGlobal, grouped) {
   }).join("");
 }
 
-// Zones & Schedules editor: wraps optional settings in an expandable panel.
-function advancedPanel(key, bodyHtml, title = "Advanced settings") {
+// Zones & Schedules editor: wraps settings in an expandable panel.
+function scheduleSettingsPanel(key, bodyHtml, title = "Advanced settings") {
   const expanded = Boolean(state.expandedAdvanced[key]);
   return `<section class="device-card advanced-card${expanded ? " is-expanded" : ""}">
     <div class="panel-heading-row">
@@ -1145,6 +1130,9 @@ function downlinkObjectNames(deviceProfile) {
 function renderScheduleConfSection(confKey, title) {
   const conf = state.config.zonesSchedules[confKey];
   const isIcal = confKey === ICAL_CONF;
+  const zones = state.config.zonesSchedules.zones
+    .map((zone, index) => ({ zone, index }))
+    .filter(({ zone }) => confKeyOfZone(zone) === confKey);
   // Zones & Schedules editor: renders a numeric input tagged for global schedule configuration.
   const confField = (label, path, value, options = {}) => inputField(label, path, value, { type: "number", step: 1, ...options }).replace("data-path=", "data-schedule-conf=");
   const grouped = conf.defaults.groupEvents === true;
@@ -1165,24 +1153,46 @@ function renderScheduleConfSection(confKey, title) {
     <div class="subsection-heading debug-heading"><div><h3>Default zone settings</h3></div></div>
     <div class="field-grid">${scheduleSettingRows(SCHEDULE_ROWS.filter((row) => row !== OCCUPANCY_ROW && row !== OFFSET_ROW), valueOf, "data-schedule-default", true, grouped)}</div>`;
   const logs = SCHEDULE_LOGS.filter(([, , onlyFor]) => !onlyFor || onlyFor === confKey);
-  const number = isIcal ? 1 : 2;
-  return `<section class="config-section schedule-section schedule-global-config" data-conf-key="${confKey}" aria-label="Global configuration ${number}">
-    <div class="section-heading device-heading"><div><p class="eyebrow">Global configuration ${number}</p><h2>${escapeHtml(title)}</h2></div></div>
-    <div class="subsection-heading debug-heading"><div><h3>Default basic settings</h3></div></div>
+  const basic = `
     <div class="field-grid">
       ${scheduleSettingRows([OCCUPANCY_ROW, OFFSET_ROW], valueOf, "data-schedule-default", true, grouped)}
       <div class="field-row">${confField("Schedule update interval (seconds)", "timeBetweenScheduleUpdate", conf.timeBetweenScheduleUpdate, { min: 1 })}</div>
-    </div>
+    </div>`;
+  return `<section class="config-section schedule-section schedule-global-config" data-conf-key="${confKey}" aria-label="${escapeHtml(title)}">
+    ${scheduleSettingsPanel(`${confKey}:basic`, basic, "Default basic settings")}
+    ${scheduleSettingsPanel(isIcal ? "global" : "global-events", advanced, "Default advanced settings")}
     <div class="subsection-heading debug-heading"><div><h3>Message logs</h3></div></div>
     <div class="check-grid">${logs.map(([key, label]) => `<label class="check-field"><input type="checkbox" data-schedule-log="${key}"${conf.logs[key] !== false ? " checked" : ""}><span>${escapeHtml(label)}</span></label>`).join("")}</div>
-    ${advancedPanel(isIcal ? "global" : "global-events", advanced, "Default advanced settings")}
     <div class="section-save-actions">${saveButton()}</div>
+    <div class="subsection-heading debug-heading"><div><h3>Zones (${zones.length})</h3></div></div>
+    <button class="add-device-button schedule-zone-add" type="button" data-action="add-zone" data-zone-configuration="${confKey}"><span aria-hidden="true">+</span> ${isIcal ? "Control a new zone" : "Add new events"}</button>
+    <div class="category-list schedule-zone-list">${zones.map(({ zone, index }) => `
+      <button class="category-list-item" type="button" data-select-zone="${index}">
+        <span class="category-list-copy">
+          <strong>${escapeHtml(zone.scheduleName)}${zoneUsesDefaults(zone) ? ' <small class="zone-default-tag">Default config</small>' : ""}</strong>
+          <small>Occ: <strong>${escapeHtml(String(zone.valueOccupied ?? conf.defaults.valueOccupied))}</strong> · Unocc: <strong>${escapeHtml(String(zone.valueUnOccupied ?? conf.defaults.valueUnOccupied))}</strong></small>
+          ${isIcal ? Object.entries(zone.devices || {}).map(([profileName, device]) => `<small>Devices: <strong>${escapeHtml(profileName)}</strong> (${escapeHtml((device.deviceNums || []).join(", ") || "none")})</small>`).join("") || "<small>Devices: none</small>" : ""}
+        </span>
+        <span class="zone-toggle ${zone.excluded ? "is-off" : "is-on"}" title="${zone.excluded ? "Excluded" : "Included"}" aria-label="${zone.excluded ? "Excluded" : "Included"}"><i aria-hidden="true">${zone.excluded ? "✕" : "✓"}</i></span>
+        <span class="nav-chevron" aria-hidden="true">›</span>
+      </button>`).join("") || `<div class="empty-objects">No zones yet.</div>`}</div>
   </section>`;
 }
 
 // Zones & Schedules editor: renders global settings for both schedule use cases.
 function renderScheduleGlobal() {
-  $("#schedule-global-editor").innerHTML = SCHEDULE_CONFIGS.map(([key, title]) => renderScheduleConfSection(key, title)).join("");
+  $("#schedule-global-editor").innerHTML = `
+    <div class="device-tabs" role="tablist" aria-label="Zones and schedules configuration">
+      ${SCHEDULE_CONFIGS.map(([key, title]) => `<button class="device-tab" type="button" role="tab" id="schedule-tab-${key}" aria-controls="schedule-panel-${key}" aria-selected="${state.selectedScheduleTab === key}" tabindex="${state.selectedScheduleTab === key ? "0" : "-1"}" data-schedule-tab="${key}">${escapeHtml(title)}</button>`).join("")}
+    </div>
+    ${SCHEDULE_CONFIGS.map(([key, title]) => `<div role="tabpanel" id="schedule-panel-${key}" aria-labelledby="schedule-tab-${key}" data-schedule-tab-panel="${key}"${state.selectedScheduleTab === key ? "" : " hidden"}>${renderScheduleConfSection(key, title)}</div>`).join("")}`;
+}
+
+function selectScheduleTab(key, focus = false) {
+  if (!SCHEDULE_CONFIGS.some(([confKey]) => confKey === key)) return;
+  state.selectedScheduleTab = key;
+  renderScheduleGlobal();
+  if (focus) $(`[data-schedule-tab="${key}"]`).focus();
 }
 
 // Zones & Schedules editor: renders the selected zone's settings and device bindings.
@@ -1225,7 +1235,7 @@ function renderZone() {
       <div class="object-card-body"${deviceExpanded ? "" : " hidden"}><div class="field-grid">
         <div class="field-row">${deviceField(selectField("LoRaWAN device profile", "profile", profileName, profileNames.map((name) => [name, name])))}</div>
         <div class="field-row">${deviceField(inputField("Device numbers (comma separated)", "deviceNums", (device.deviceNums || []).join(", "), { placeholder: "2, 5, 10" }))}</div>
-        <div class="field-row">${deviceField(selectField("AVToBindName (downlink object)", "AVToBindName", device.AVToBindName || "", [["", "Select a downlink object"], ...downlinkNames.map((name) => [name, name])]))}</div>
+        <div class="field-row">${deviceField(selectField("Downlink BACnet object name", "AVToBindName", device.AVToBindName || "", [["", "Select a downlink object"], ...downlinkNames.map((name) => [name, name])]))}</div>
       </div></div>
     </article>`;
   }).join("");
@@ -1235,12 +1245,11 @@ function renderZone() {
     <section class="config-section schedule-section${zone.excluded ? " is-zone-excluded" : ""}">
       <div class="section-heading"><div><h2>Basic settings</h2></div>      <div class="heading-actions"><button class="zone-toggle-button" type="button" data-action="toggle-zone-excluded" title="${zone.excluded ? "Excluded – click to include" : "Included – click to exclude"}" aria-label="${zone.excluded ? "Include zone" : "Exclude zone"}"><span class="zone-toggle ${zone.excluded ? "is-off" : "is-on"}" aria-hidden="true"><i>${zone.excluded ? "✕" : "✓"}</i></span></button><button class="button button-outline button-small" type="button" data-action="reset-zone-defaults">Set default</button><button class="button button-danger-quiet button-small" type="button" data-action="delete-zone">Remove</button></div></div>
       <div class="field-grid">
-        <div class="field-row">${zoneField(selectField("Global configuration applied to this zone", "configuration", confKeyOfZone(zone), SCHEDULE_CONFIGS))}</div>
         <div class="field-row">${eventsOnly ? zoneField(inputField("BACnet schedule ID", "scheduleID", zone.scheduleID ?? "", { type: "number", min: 0, step: 1 })) : zoneField(inputField("Zone / schedule name", "scheduleName", zone.scheduleName))}</div>
         ${eventsOnly ? `<div class="field-row">${zoneField(selectField("On which BMS is the BACnet schedule object?", "connectionName", zone.connectionName || "", connectionOptions))}</div>` : ""}
         <div class="field-row"><div class="zone-url-test">${zoneField(inputField("iCal URL", "url", zone.url, { placeholder: "https://" }))}<button class="button button-primary" type="button" data-action="test-ical">Test</button></div></div>
       </div>
-      ${advancedPanel(`zone:${state.selectedZone}`, `<div class="field-grid">${scheduleSettingRows(SCHEDULE_ROWS, (key) => zone[key] ?? defaults[key], "data-zone-field", false, grouped)}</div>`)}
+      ${scheduleSettingsPanel(`zone:${state.selectedZone}`, `<div class="field-grid">${scheduleSettingRows(SCHEDULE_ROWS, (key) => zone[key] ?? defaults[key], "data-zone-field", false, grouped)}</div>`)}
     </section>
     ${eventsOnly ? "" : `<div class="zone-devices${zone.excluded ? " is-zone-excluded" : ""}">
     <div class="objects-heading"><div><h2>Devices <span class="object-count">${Object.keys(zone.devices).length}</span></h2></div><button class="button button-outline" type="button" data-action="add-zone-device">+ Add device</button></div>
@@ -1268,7 +1277,7 @@ function handleZoneField(input) {
     zone[key] = input.value.trim();
   } else if (key === "configuration") {
     zone.configuration = input.value;
-    state.expandedZoneGroups[confKeyOfZone(zone)] = true;
+    state.selectedScheduleTab = confKeyOfZone(zone);
     if (input.value === EVENTS_CONF) zone.scheduleID ??= "";
     else delete zone.scheduleID;
   } else if (key === "scheduleID") {
@@ -1330,7 +1339,7 @@ function render() {
     global: [state.selectedConnection || "BMS connections"],
     mqtt: ["MQTT connection"],
     log: ["Message logs", ""],
-    "schedule-global": ["Zones & Schedules", "Global configuration"],
+    "schedule-global": ["Zones & Schedules", ""],
     zone: [state.config.zonesSchedules.zones[state.selectedZone]?.scheduleName || "Zones & Schedules", "Specific configuration for this zone "],
     device: ["LoRaWAN to BACnet configuration"]
   };
@@ -1339,7 +1348,7 @@ function render() {
 
 const ISSUE_LABELS = {
   zone: { scheduleName: "Zone / schedule name", configuration: "Global configuration applied to this zone", scheduleID: "BACnet schedule ID", connectionName: "On which BMS will be the BACnet schedule object", url: "iCal URL", devices: "Devices" },
-  zoneDevice: { profile: "LoRaWAN device profile", deviceNums: "Device numbers (comma separated)", AVToBindName: "AVToBindName (downlink object)" },
+  zoneDevice: { profile: "LoRaWAN device profile", deviceNums: "Device numbers (comma separated)", AVToBindName: "Downlink BACnet object name" },
   conf: { timeBetweenScheduleUpdate: "Schedule update interval (seconds)", timeBetweenScheduleAVUpdate: "ScheduleAV update interval (seconds)", scheduleAVInstanceOffset: "First ScheduleAV instance number", scheduleInstanceRange: "Schedule instance number range", logs: "Message logs", defaults: "Default zone settings" },
   device: { "identity.maxDevNum": "How many LoRaWAN devices?", "controller.ipAddress": "BMS IP address", "bacnet.offsetAV": "Where is your first AV instance number?", "bacnet.instanceRangeAV": "How many AV object for each device?", "bacnet.offsetBV": "Where is your first BV instance number?", "bacnet.instanceRangeBV": "How many BV object for each device?", "bacnet.objects": "Assignation mode" },
   object: { objectType: "BACnet Object type", lorawanPayloadName: "LoRaWAN payload name", dataDirection: "Direction", assignementMode: "Assignation mode", instanceNum: "Instance number", downlinkPort: "Downlink FPort", downlinkStrategy: "Downlink strategy", uplinkToCompareWith: "Uplink BACnet object name", range: "Range minimum and maximum" }
@@ -1988,6 +1997,17 @@ document.addEventListener("mousedown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  const scheduleTab = event.target.closest('[role="tab"][data-schedule-tab]');
+  if (scheduleTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+    const index = SCHEDULE_CONFIGS.findIndex(([key]) => key === scheduleTab.dataset.scheduleTab);
+    if (index < 0) return;
+    const next = event.key === "Home" ? 0
+      : event.key === "End" ? SCHEDULE_CONFIGS.length - 1
+        : (index + (event.key === "ArrowRight" ? 1 : -1) + SCHEDULE_CONFIGS.length) % SCHEDULE_CONFIGS.length;
+    event.preventDefault();
+    selectScheduleTab(SCHEDULE_CONFIGS[next][0], true);
+    return;
+  }
   const tab = event.target.closest('[role="tab"][data-device-tab]');
   if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
   const index = DEVICE_PROFILE_TABS.findIndex(([key]) => key === tab.dataset.deviceTab);
@@ -2166,14 +2186,6 @@ document.addEventListener("click", async (event) => {
     }
     return;
   }
-  const zoneGroupToggle = event.target.closest("[data-zone-group-toggle]");
-  if (zoneGroupToggle) {
-    const key = zoneGroupToggle.dataset.zoneGroupToggle;
-    state.expandedZoneGroups[key] = !state.expandedZoneGroups[key];
-    renderNavigation();
-    $(`[data-zone-group-toggle="${key}"]`).focus();
-    return;
-  }
   const clearButton = event.target.closest("[data-clear-log]");
   if (clearButton) clearLog(clearButton.dataset.clearLog);
   const toggleButton = event.target.closest("[data-toggle-log]");
@@ -2188,6 +2200,12 @@ document.addEventListener("click", async (event) => {
   }
   if (event.target.closest("#mqtt-disconnect-button")) {
     await disconnectMqtt();
+    return;
+  }
+
+  const scheduleTab = event.target.closest("[data-schedule-tab]");
+  if (scheduleTab) {
+    selectScheduleTab(scheduleTab.dataset.scheduleTab, true);
     return;
   }
 
@@ -2237,6 +2255,8 @@ document.addEventListener("click", async (event) => {
   const zoneButton = event.target.closest("[data-select-zone]");
   if (zoneButton) {
     state.selectedZone = Number(zoneButton.dataset.selectZone);
+    const zone = state.config.zonesSchedules.zones[state.selectedZone];
+    if (zone) state.selectedScheduleTab = confKeyOfZone(zone);
     state.selectedView = "zone";
     render();
     return;
@@ -2434,12 +2454,19 @@ document.addEventListener("click", async (event) => {
         break;
       case "add-zone": {
         const { zones } = state.config.zonesSchedules;
+        const confKey = actionButton.dataset.zoneConfiguration || ICAL_CONF;
+        if (!SCHEDULE_CONFIGS.some(([key]) => key === confKey)) {
+          showNotice("Invalid zone configuration.", "error");
+          break;
+        }
         let index = zones.length + 1;
         while (zones.some((zone) => zone.scheduleName === `zone-${index}`)) index += 1;
-        zones.push({ scheduleName: `zone-${index}`, configuration: ICAL_CONF, connectionName: Object.keys(state.config.connections)[0] || "", url: "", excluded: false, devices: {} });
+        const zone = { scheduleName: `zone-${index}`, configuration: confKey, connectionName: Object.keys(state.config.connections)[0] || "", url: "", excluded: false, devices: {} };
+        if (confKey === EVENTS_CONF) zone.scheduleID = "";
+        zones.push(zone);
         state.selectedZone = zones.length - 1;
+        state.selectedScheduleTab = confKey;
         state.selectedView = "zone";
-        state.expandedZoneGroups[ICAL_CONF] = true;
         break;
       }
       case "reset-zone-defaults": {

@@ -67,7 +67,8 @@ test("iCal test endpoint uses requested horizon and ADE suffix", async (context)
     body: JSON.stringify({ url: `http://127.0.0.1:${calendarServer.address().port}/calendar`, nbrDaysPreview: 1, addSuffixToAdeURL: true, timeZone: "UTC" })
   });
   assert.equal(response.status, 200);
-  const display = (date) => `${date.getUTCDate()}/${date.getUTCMonth() + 1} ${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
+  const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const display = (date) => `${date.getUTCDate()} ${months[date.getUTCMonth()]} ${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`;
   assert.equal((await response.json()).message, `iCalendar URL tested successfully.\nEvents: 1\nFirst events:\nFuture event from ${display(start)} to ${display(end)}`);
   assert.match(requestedUrl, /^\/calendar\?lastDate=\d{4}-\d{2}-\d{2}$/);
 });
