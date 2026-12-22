@@ -126,10 +126,17 @@ button { cursor: pointer; }
 .category-page { padding: 19px 21px 21px; border-top: 3px solid var(--forest); }
 .category-section-image { display: block; width: 50%; height: auto; margin: 0 auto 18px; border-radius: 2px; }
 .category-list { display: grid; gap: 7px; }
+.bms-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 7px; }
+.category-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.bms-category-actions { margin-bottom: 9px; }
+.bms-category-actions .category-add { margin: 0; }
 .category-list-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 13px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 3px; text-align: left; }
-.category-list-copy { min-width: 0; display: grid; gap: 4px; }
+.category-list-copy { min-width: 0; flex: 1; display: grid; gap: 4px; }
 .category-list-copy strong { font-size: 13px; }
 .category-list-copy small { overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
+.category-list-status { width: 10px; height: 10px; flex: 0 0 auto; border-radius: 50%; }
+.category-list-status.is-connected { background: #3a9b5a; box-shadow: 0 0 0 3px rgb(58 155 90 / 13%); }
+.category-list-status.is-disconnected { background: #d93636; box-shadow: 0 0 0 3px rgb(217 54 58 / 13%); }
 .category-list-item:hover { background: #f1f4ef; border-color: #b8c8be; }
 .category-add { margin: 15px 0 0; }
 .add-device-button.whois-add { margin: 0; padding: 0; white-space: nowrap; }
@@ -361,6 +368,10 @@ button { cursor: pointer; }
   .section-caption { display: none; }
   .global-section, .bms-objects { padding: 15px; }
   .mqtt-section { padding: 15px; }
+  .category-section-image,
+  .bms-category-actions,
+  .bms-category-list { width: 100%; }
+  .bms-category-list { grid-template-columns: minmax(0, 1fr); }
   .schedule-section { padding: 15px; }
   .mqtt-log-entry { grid-template-columns: 1fr; gap: 5px; }
   .mqtt-log-meta { display: flex; justify-content: space-between; }

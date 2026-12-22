@@ -690,9 +690,12 @@ function renderCategoryPage() {
         <button class="category-list-item" type="button" data-select-connection="${escapeHtml(name)}">
           <span class="category-list-copy">
             <strong>${escapeHtml(name)}${connection.status?.warning ? ` <span class="warning-sign" title="${escapeHtml(connection.status.warning)}" aria-label="Warning">⚠</span>` : ""}</strong>
-            <small>BMS IP address: ${escapeHtml(connection.ipAddress || "Not set")}</small>
-            <small>BMS protocol: ${escapeHtml({ bacnet: "BACnet", restAPIBacnet: "REST API BACnet" }[connection.protocol] || connection.protocol || "Not set")}</small>
-          </span><span class="nav-chevron" aria-hidden="true">›</span>
+            <small>BMS IP address: <strong>${escapeHtml(connection.ipAddress || "Not set")}</strong></small>
+            <small>BMS protocol: <strong>${escapeHtml({ bacnet: "BACnet", restAPIBacnet: "REST API BACnet" }[connection.protocol] || connection.protocol || "Not set")}</strong></small>
+            <small>Used by <strong>${Object.values(state.config.deviceConnections).filter((assigned) => assigned === name).length}</strong> device profiles</small>
+          </span>
+          <span class="category-list-status ${connection.status?.state === "connected" || connection.status?.state === "limited" ? "is-connected" : "is-disconnected"}" title="${escapeHtml(connection.status?.state === "connected" ? "Connected" : connection.status?.state === "limited" ? "Connected (limited)" : connection.status?.state === "testing" ? "Testing" : connection.status?.error || "Disconnected")}" aria-label="${escapeHtml(connection.status?.state === "connected" || connection.status?.state === "limited" ? "Connected" : "Disconnected")}"></span>
+          <span class="nav-chevron" aria-hidden="true">›</span>
         </button>`),
       empty: "No BMS connections yet.",
       addAction: "add-connection",
@@ -720,9 +723,12 @@ function renderCategoryPage() {
   container.innerHTML = `
     ${state.selectedView === "bms-home" ? `<img class="category-section-image" src="/images/bacnet-connections.png" alt="Campus IoT connected to a BACnet controller through BACnet">` : ""}
     ${page.title ? `<div class="section-heading"><div><h2>${page.title}</h2></div></div>` : ""}
-    <div class="category-list">${page.items.join("") || `<div class="empty-objects">${page.empty}</div>`}</div>
-    ${page.addAction ? `<button class="add-device-button category-add" type="button" data-action="${page.addAction}"><span aria-hidden="true">+</span> ${page.addLabel}</button>` : ""}
-    ${state.selectedView === "bms-home" ? `<button class="add-device-button category-add" type="button" data-action="whois-bms"${state.whoIs?.loading ? " disabled" : ""}><span aria-hidden="true">+</span> Add BMS connection using Who-Is</button>${whoIsResults()}` : ""}`;
+    ${page.addAction ? `<div class="category-actions${state.selectedView === "bms-home" ? " bms-category-actions" : ""}">
+      <button class="add-device-button category-add" type="button" data-action="${page.addAction}"><span aria-hidden="true">+</span> ${page.addLabel}</button>
+      ${state.selectedView === "bms-home" ? `<button class="add-device-button category-add" type="button" data-action="whois-bms"${state.whoIs?.loading ? " disabled" : ""}><span aria-hidden="true">+</span> Add BMS connection using Who-Is</button>` : ""}
+    </div>` : ""}
+    ${state.selectedView === "bms-home" ? whoIsResults() : ""}
+    <div class="category-list${state.selectedView === "bms-home" ? " bms-category-list" : ""}">${page.items.join("") || `<div class="empty-objects">${page.empty}</div>`}</div>`;
 }
 
 // BMS discovery UI: renders BACnet Who-Is results for selection in the connection form.
