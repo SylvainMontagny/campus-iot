@@ -615,8 +615,8 @@ function renderGlobal() {
   nameInput.value = connectionName;
   removeButton.disabled = false;
   const fields = [
-    `<div class="field-row">${inputField("BMS IP address", "ipAddress", global.ipAddress, { placeholder: "192.168.1.10" })}</div>`,
-    `<div class="field-pair">${selectField("BMS protocol", "protocol", global.protocol, [["bacnet", "BACnet"], ["restAPIBacnet", "REST API BACnet"]])}${global.protocol === "restAPIBacnet" ? selectField("REST API model", "model", global.model, [["distechControlsV2", "Distech Controls v2"]]) : ""}</div>`
+    `<div class="field-pair field-pair-half">${inputField("BMS IP address", "ipAddress", global.ipAddress, { placeholder: "192.168.1.10" })}</div>`,
+    `<div class="field-pair field-pair-half">${selectField("BMS protocol", "protocol", global.protocol, [["bacnet", "BACnet"], ["restAPIBacnet", "REST API BACnet"]])}${global.protocol === "restAPIBacnet" ? selectField("REST API model", "model", global.model, [["distechControlsV2", "Distech Controls v2"]]) : ""}</div>`
   ];
   if (global.protocol === "restAPIBacnet") {
     fields.push(`<div class="field-pair">${inputField("Login", "bacnetLogin", global.bacnetLogin)}${inputField("Password", "bacnetPassword", global.bacnetPassword, { secret: true })}</div>`);
@@ -2370,7 +2370,7 @@ document.addEventListener("click", async (event) => {
     const stayOnCategoryPage = actionButton.classList.contains("category-add");
     switch (actionButton.dataset.action) {
       case "add-device": {
-        const base = "loraDevice";
+        const base = "your-new-device-profile-";
         let index = 0;
         // Configuration archive helper: converts a zero-based ZIP entry index into its base-26 name.
         const letters = (n) => (n >= 26 ? letters(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + (n % 26));

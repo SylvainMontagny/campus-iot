@@ -104,6 +104,43 @@ test("save buttons appear at the requested sections", () => {
   assert.doesNotMatch(elements["#zone-editor"].innerHTML, /data-save-config/);
 });
 
+test("BMS address and protocol use half-width rows for both protocols", () => {
+  const { context, elements } = createEditor();
+  for (const protocol of ["bacnet", "restAPIBacnet"]) {
+    context.testProtocol = protocol;
+    vm.runInContext("state.config.connections.bms.protocol = testProtocol; renderGlobal()", context);
+    const form = elements["#global-form"].innerHTML;
+    assert.match(form, /class="field-pair field-pair-half"><label class="field"><span>BMS IP address<\/span>/);
+    assert.match(form, /class="field-pair field-pair-half"><label class="field"><span>BMS protocol<\/span>/);
+    assert.equal(form.includes("REST API model"), protocol === "restAPIBacnet");
+  }
+});
+
+test("new device profiles use the new prefix and skip existing names", async () => {
+  const { context, handlers } = createEditor();
+  vm.runInContext(`
+    render = () => {};
+    state.config.deviceProfiles.loraDeviceA = makeDevice("loraDeviceA", "bms");
+    state.config.deviceProfiles["your-new-device-profile-B"] = makeDevice("your-new-device-profile-B", "bms");
+  `, context);
+  const action = { dataset: { action: "add-device" }, classList: { contains: () => true } };
+  const add = () => handlers.click({ target: { closest: (selector) => selector === "[data-action]" ? action : null } });
+
+  await add();
+  assert.equal(vm.runInContext("state.selectedDevice", context), "your-new-device-profile-A");
+  await add();
+  assert.equal(vm.runInContext("state.selectedDevice", context), "your-new-device-profile-C");
+  assert.equal(vm.runInContext('Object.hasOwn(state.config.deviceProfiles, "loraDeviceA")', context), true);
+
+  vm.runInContext(`
+    for (let code = 68; code <= 90; code++) {
+      state.config.deviceProfiles["your-new-device-profile-" + String.fromCharCode(code)] = makeDevice("existing", "bms");
+    }
+  `, context);
+  await add();
+  assert.equal(vm.runInContext("state.selectedDevice", context), "your-new-device-profile-AA");
+});
+
 test("zones and schedules heading has no global configuration subtitle", () => {
   const { context, elements } = createEditor();
   vm.runInContext(`
