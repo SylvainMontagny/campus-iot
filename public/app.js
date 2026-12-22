@@ -707,8 +707,9 @@ function renderCategoryPage() {
         <button class="category-list-item" type="button" data-select-device="${escapeHtml(name)}">
           <span class="category-list-copy">
             <strong>${escapeHtml(name)}</strong>
-            <small>BMS connection: ${escapeHtml(state.config.deviceConnections[name] || device.controller?.connectionName || "None")}</small>
-            <small>LoRaWAN class: ${escapeHtml(device.lorawan?.class ? `Class ${device.lorawan.class}` : "Not set")}</small>
+            <small>BMS connection: <strong>${escapeHtml(state.config.deviceConnections[name] || device.controller?.connectionName || "None")}</strong></small>
+            <small>LoRaWAN class: <strong>${escapeHtml(device.lorawan?.class ? `Class ${device.lorawan.class}` : "Not set")}</strong></small>
+            <small><strong>${Object.keys(device.bacnet?.objects || {}).length}</strong> BACnet objects</small>
           </span><span class="nav-chevron" aria-hidden="true">›</span>
         </button>`),
       empty: "No device profiles yet.",
@@ -722,13 +723,14 @@ function renderCategoryPage() {
 
   container.innerHTML = `
     ${state.selectedView === "bms-home" ? `<img class="category-section-image" src="/images/bacnet-connections.png" alt="Campus IoT connected to a BACnet controller through BACnet">` : ""}
-    ${page.title ? `<div class="section-heading"><div><h2>${page.title}</h2></div></div>` : ""}
-    ${page.addAction ? `<div class="category-actions${state.selectedView === "bms-home" ? " bms-category-actions" : ""}">
+    ${state.selectedView === "devices-home" ? `<img class="category-section-image profile-category-image" src="/images/lorawan-to-bacnet-config2.png" alt="LoRaWAN devices connected to Campus IoT and a BACnet controller">` : ""}
+    ${page.addAction ? `<div class="category-actions${state.selectedView === "bms-home" ? " bms-category-actions" : ""}${state.selectedView === "devices-home" ? " profile-category-actions" : ""}">
       <button class="add-device-button category-add" type="button" data-action="${page.addAction}"><span aria-hidden="true">+</span> ${page.addLabel}</button>
       ${state.selectedView === "bms-home" ? `<button class="add-device-button category-add" type="button" data-action="whois-bms"${state.whoIs?.loading ? " disabled" : ""}><span aria-hidden="true">+</span> Add BMS connection using Who-Is</button>` : ""}
     </div>` : ""}
+    ${page.title ? `<div class="section-heading"><div><h2>${page.title}</h2></div></div>` : ""}
     ${state.selectedView === "bms-home" ? whoIsResults() : ""}
-    <div class="category-list${state.selectedView === "bms-home" ? " bms-category-list" : ""}">${page.items.join("") || `<div class="empty-objects">${page.empty}</div>`}</div>`;
+    <div class="category-list${state.selectedView === "bms-home" ? " bms-category-list" : state.selectedView === "devices-home" ? " profile-category-list" : ""}">${page.items.join("") || `<div class="empty-objects">${page.empty}</div>`}</div>`;
 }
 
 // BMS discovery UI: renders BACnet Who-Is results for selection in the connection form.

@@ -120,14 +120,19 @@ button { cursor: pointer; }
 .add-device-button { display: flex; align-items: center; gap: 8px; margin: 13px 4px; padding: 8px 5px; color: var(--forest); background: none; border: 0; text-align: left; font-size: 12px; font-weight: 700; }
 .add-device-button span { font-size: 19px; font-weight: 400; }
 .add-device-button:hover { color: #276c59; }
+.category-actions .add-device-button { font-size: 13px; }
 
 .content { width: 100%; max-width: 1170px; margin: 0 auto; padding: 36px clamp(22px, 4vw, 60px) 28px; }
 .category-page[hidden] { display: none; }
 .category-page { padding: 19px 21px 21px; border-top: 3px solid var(--forest); }
 .category-section-image { display: block; width: 50%; height: auto; margin: 0 auto 18px; border-radius: 2px; }
+.profile-category-image { width: 100%; }
 .category-list { display: grid; gap: 7px; }
 .bms-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 7px; }
+.profile-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 7px; }
 .category-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.profile-category-actions { justify-content: center; margin-bottom: 9px; }
+.profile-category-actions .category-add { margin: 0; }
 .bms-category-actions { margin-bottom: 9px; }
 .bms-category-actions .category-add { margin: 0; }
 .category-list-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 13px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 3px; text-align: left; }
@@ -370,8 +375,10 @@ button { cursor: pointer; }
   .mqtt-section { padding: 15px; }
   .category-section-image,
   .bms-category-actions,
-  .bms-category-list { width: 100%; }
-  .bms-category-list { grid-template-columns: minmax(0, 1fr); }
+  .bms-category-list,
+  .profile-category-list { width: 100%; }
+  .bms-category-list,
+  .profile-category-list { grid-template-columns: minmax(0, 1fr); }
   .schedule-section { padding: 15px; }
   .mqtt-log-entry { grid-template-columns: 1fr; gap: 5px; }
   .mqtt-log-meta { display: flex; justify-content: space-between; }
