@@ -17,13 +17,11 @@
         <a class="brand" href="/" aria-label="Campus IoT Platform home">
           <span><strong>Campus IoT Platform</strong><small id="app-version"></small></span>
         </a>
-        <span id="mqtt-state" class="connection-state"><span class="state-dot state-dot-offline"></span>MQTT offline</span>
       </div>
       <button id="live-logs-button" class="button button-live-logs" type="button" data-select-view="log" hidden>Live logs</button>
       <div class="topbar-right">
         <button id="import-button" class="button button-quiet" type="button" hidden>Import CONF</button>
         <button id="export-button" class="button button-quiet" type="button" hidden>Export CONF</button>
-        <button id="edit-json-button" class="button button-quiet" type="button" hidden>Edit CONF</button>
         <button id="save-button" class="button button-primary" type="button" hidden>Save</button>
         <button id="auth-lock-button" class="button button-lock" type="button" aria-label="Password protection is disabled" title="Password protection is disabled" hidden></button>
         <input id="import-file" type="file" accept="application/json,.json,application/zip,.zip" multiple hidden>
@@ -99,12 +97,15 @@
           </button>
         </div>
         <div class="rail-group">
-          <button class="rail-title rail-title-bms" type="button" data-select-view="bms-home">BMS connections</button>
-          <nav id="connection-navigation" class="device-navigation" aria-label="BMS connections"></nav>
+          <button class="rail-title rail-title-bms" type="button" data-select-view="bms-home">
+            BMS connections
+            <span id="bms-nav-dot" class="nav-status-dot" role="img" aria-label="BMS connection status: not available" title="BMS connection status: not available"></span>
+          </button>
+          <nav id="connection-navigation" class="device-navigation" aria-label="BMS connections" hidden></nav>
         </div>
         <div class="rail-group">
           <button class="rail-title rail-title-lorawan" type="button" data-select-view="devices-home">LoRaWAN to BACnet</button>
-          <nav id="device-navigation" class="device-navigation" aria-label="Device profiles"></nav>
+          <nav id="device-navigation" class="device-navigation" aria-label="Device profiles" hidden></nav>
         </div>
         <div class="rail-group">
           <button class="rail-title rail-title-zones" type="button" data-select-view="schedule-global">Zones &amp; Schedules</button>

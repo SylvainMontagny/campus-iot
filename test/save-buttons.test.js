@@ -10,7 +10,7 @@ function createEditor() {
   const document = {
     addEventListener(type, handler) { handlers[type] = handler; },
     querySelector(selector) {
-      elements[selector] ||= { innerHTML: "", addEventListener() {} };
+      elements[selector] ||= { innerHTML: "", addEventListener() {}, classList: { toggle() {} }, setAttribute() {} };
       return elements[selector];
     }
   };
@@ -32,6 +32,57 @@ function createEditor() {
   `, context);
   return { context, elements, handlers };
 }
+
+test("workspace and login screens work without the removed Edit CONF button", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
+  const ids = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), (match) => match[1]));
+  const elements = {};
+  const document = {
+    addEventListener() {},
+    querySelector(selector) {
+      if (!selector.startsWith("#") || !ids.has(selector.slice(1))) return null;
+      elements[selector] ||= {
+        addEventListener() {},
+        focus() {},
+        setAttribute(name, value) { this[name] = value; },
+        getAttribute(name) { return this[name]; }
+      };
+      return elements[selector];
+    }
+  };
+  const context = vm.createContext({ document });
+  const source = fs.readFileSync(path.join(__dirname, "..", "public", "app.js"), "utf8");
+  vm.runInContext(source.slice(0, source.lastIndexOf("\ninitializeAuthentication();")), context);
+
+  vm.runInContext("showWorkspace()", context);
+  assert.equal(elements["#workspace"].hidden, false);
+  assert.equal(elements["#save-button"].hidden, false);
+  vm.runInContext("showLoginScreen()", context);
+  assert.equal(elements["#workspace"].hidden, true);
+  assert.equal(elements["#auth-screen"].hidden, false);
+  assert.equal(elements["#save-button"].hidden, true);
+});
+
+test("MQTT status updates the sidebar and controls without a header status element", () => {
+  const { context, elements } = createEditor();
+  const classes = new Set();
+  elements["#mqtt-nav-dot"] = {
+    classList: { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } }
+  };
+  for (const [status, dotClass, connectDisabled, disconnectDisabled] of [
+    ["connected", "is-connected", true, false],
+    ["connecting", "is-connecting", true, false],
+    ["disconnected", "is-disconnected", false, true],
+    ["error", "is-disconnected", false, false]
+  ]) {
+    context.testMqttStatus = { state: status };
+    vm.runInContext("setMqttStatus(testMqttStatus)", context);
+    assert.deepEqual([...classes], [dotClass]);
+    assert.equal(elements["#mqtt-connect-button"].disabled, connectDisabled);
+    assert.equal(elements["#mqtt-disconnect-button"].disabled, disconnectDisabled);
+  }
+  assert.equal(elements["#mqtt-state"], undefined);
+});
 
 test("save buttons appear at the requested sections", () => {
   const { context, elements } = createEditor();
@@ -143,4 +194,48 @@ test("BMS navigation displays testing and failure states without reporting a con
   assert.match(elements["#connection-navigation"].innerHTML, /is-connecting" title="Testing"/);
   vm.runInContext('state.config.connections.bms.status = { state: "error", error: "Cannot reach <BMS>" }; renderNavigation();', context);
   assert.match(elements["#connection-navigation"].innerHTML, /is-disconnected" title="Cannot reach &lt;BMS&gt;"/);
+});
+
+test("BMS sidebar aggregates tested connection states without treating unknown as connected", () => {
+  const { context, elements } = createEditor();
+  for (const selector of [".rail-title-bms", ".rail-title-lorawan", ".rail-title-zones", "[data-select-view='mqtt']", "#live-logs-button"]) {
+    elements[selector] = { classList: { toggle() {} } };
+  }
+  const classes = new Set();
+  const dot = elements["#bms-nav-dot"] = {
+    classList: { toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } },
+    setAttribute(name, value) { this[name] = value; }
+  };
+  const check = (connections, expectedClass, label) => {
+    context.testConnections = connections;
+    vm.runInContext("state.config.connections = testConnections; renderNavigation();", context);
+    assert.deepEqual([...classes], expectedClass ? [expectedClass] : []);
+    assert.equal(dot.title, label);
+    assert.equal(dot["aria-label"], label);
+  };
+  check({}, null, "No BMS connections configured");
+  check({ a: { status: { state: "ok" } }, b: { status: { state: "limited" } } }, "is-connected", "All BMS connections connected");
+  check({ a: { status: { state: "error" } }, b: { status: { state: "error" } } }, "is-disconnected", "All BMS connections disconnected");
+  check({ a: { status: { state: "ok" } }, b: { status: { state: "error" } } }, "is-connecting", "Some BMS connections connected and some disconnected");
+  check({ a: { status: { state: "ok" } }, b: { status: { state: "testing" } } }, null, "BMS connection status pending or unknown");
+  check({ a: {} }, null, "BMS connection status pending or unknown");
+});
+
+test("BMS connection cards reflect the actual connection-test states", () => {
+  const { context, elements } = createEditor();
+  vm.runInContext(`
+    state.selectedView = "bms-home";
+    state.config.connections = {
+      online: { status: { state: "ok" } },
+      offline: { status: { state: "error" } },
+      pending: { status: { state: "testing" } },
+      untested: {}
+    };
+    renderCategoryPage();
+  `, context);
+  const html = elements["#category-page"].innerHTML;
+  assert.match(html, /data-select-connection="online"[\s\S]*?category-list-status is-connected" title="Connected"/);
+  assert.match(html, /data-select-connection="offline"[\s\S]*?category-list-status is-disconnected" title="Disconnected"/);
+  assert.match(html, /data-select-connection="pending"[\s\S]*?category-list-status is-connecting" title="Testing"/);
+  assert.match(html, /data-select-connection="untested"[\s\S]*?category-list-status " title="Not tested"/);
 });

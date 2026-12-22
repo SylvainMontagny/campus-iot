@@ -13,6 +13,7 @@ function createNavigation() {
       elements[selector] ||= {
         innerHTML: "",
         classList: { toggle() {} },
+        setAttribute() {},
         addEventListener() {},
         focus() { this.focused = true; }
       };

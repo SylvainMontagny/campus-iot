@@ -38,7 +38,7 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character
 }[character]));
 
 function setToolbarVisible(visible) {
-  for (const selector of ["#live-logs-button", "#import-button", "#export-button", "#edit-json-button", "#save-button"]) {
+  for (const selector of ["#live-logs-button", "#import-button", "#export-button", "#save-button"]) {
     $(selector).hidden = !visible;
   }
 }
@@ -623,10 +623,36 @@ function renderBmsObjects(connectionName) {
   restoreTableScroll($("#bms-objects-section"));
 }
 
+function bmsConnectionState(connection) {
+  const status = connection.status?.state;
+  if (status === "ok" || status === "limited") return "connected";
+  if (status === "error") return "disconnected";
+  return "unknown";
+}
+
 // Application navigation: renders profile, connection, zone, and page navigation state.
 function renderNavigation() {
   const entries = Object.entries(state.config.deviceProfiles);
   const connections = Object.entries(state.config.connections);
+  const connectionStates = connections.map(([, connection]) => bmsConnectionState(connection));
+  const connected = connectionStates.includes("connected");
+  const disconnected = connectionStates.includes("disconnected");
+  const unknown = connectionStates.includes("unknown");
+  const aggregate = connected && disconnected ? "mixed"
+    : unknown || !connectionStates.length ? "unknown"
+    : connected ? "connected" : "disconnected";
+  const statusLabel = {
+    connected: "All BMS connections connected",
+    disconnected: "All BMS connections disconnected",
+    mixed: "Some BMS connections connected and some disconnected",
+    unknown: connections.length ? "BMS connection status pending or unknown" : "No BMS connections configured"
+  }[aggregate];
+  const bmsNavDot = $("#bms-nav-dot");
+  bmsNavDot.classList.toggle("is-connected", aggregate === "connected");
+  bmsNavDot.classList.toggle("is-disconnected", aggregate === "disconnected");
+  bmsNavDot.classList.toggle("is-connecting", aggregate === "mixed");
+  bmsNavDot.title = statusLabel;
+  bmsNavDot.setAttribute("aria-label", statusLabel);
   if (!connections.some(([name]) => name === state.selectedConnection)) state.selectedConnection = connections[0]?.[0] ?? null;
   if (!entries.some(([name]) => name === state.selectedDevice)) state.selectedDevice = entries[0]?.[0] ?? null;
   for (const [view, selector] of [
@@ -686,7 +712,14 @@ function renderCategoryPage() {
   const container = $("#category-page");
   const lists = {
     "bms-home": {
-      items: Object.entries(state.config.connections).map(([name, connection]) => `
+      items: Object.entries(state.config.connections).map(([name, connection]) => {
+        const status = bmsConnectionState(connection);
+        const testing = connection.status?.state === "testing";
+        const statusClass = status === "unknown" ? (testing ? "is-connecting" : "") : `is-${status}`;
+        const statusLabel = testing ? "Testing" : status === "unknown" ? "Not tested" : status === "connected" ? "Connected" : "Disconnected";
+        const statusTitle = connection.status?.state === "limited" ? "Connected (limited)"
+          : status === "disconnected" ? connection.status?.error || statusLabel : statusLabel;
+        return `
         <button class="category-list-item" type="button" data-select-connection="${escapeHtml(name)}">
           <span class="category-list-copy">
             <strong>${escapeHtml(name)}${connection.status?.warning ? ` <span class="warning-sign" title="${escapeHtml(connection.status.warning)}" aria-label="Warning">⚠</span>` : ""}</strong>
@@ -694,9 +727,10 @@ function renderCategoryPage() {
             <small>BMS protocol: <strong>${escapeHtml({ bacnet: "BACnet", restAPIBacnet: "REST API BACnet" }[connection.protocol] || connection.protocol || "Not set")}</strong></small>
             <small>Used by <strong>${Object.values(state.config.deviceConnections).filter((assigned) => assigned === name).length}</strong> device profiles</small>
           </span>
-          <span class="category-list-status ${connection.status?.state === "connected" || connection.status?.state === "limited" ? "is-connected" : "is-disconnected"}" title="${escapeHtml(connection.status?.state === "connected" ? "Connected" : connection.status?.state === "limited" ? "Connected (limited)" : connection.status?.state === "testing" ? "Testing" : connection.status?.error || "Disconnected")}" aria-label="${escapeHtml(connection.status?.state === "connected" || connection.status?.state === "limited" ? "Connected" : "Disconnected")}"></span>
+          <span class="category-list-status ${statusClass}" title="${escapeHtml(statusTitle)}" aria-label="${statusLabel}"></span>
           <span class="nav-chevron" aria-hidden="true">›</span>
-        </button>`),
+        </button>`;
+      }),
       empty: "No BMS connections yet.",
       addAction: "add-connection",
       addLabel: "Add BMS connection"
@@ -1763,14 +1797,6 @@ async function testConnection(connection, { notify = false } = {}) {
 // MQTT status UI: displays broker state and enables or disables connection actions.
 function setMqttStatus(status) {
   const connectionState = status.state || "disconnected";
-  const labels = { connected: "Connected", connecting: "Connecting", error: "Connection error", disconnected: "Disconnected" };
-  const headerLabel = connectionState === "disconnected" ? "MQTT offline" : `MQTT ${labels[connectionState] || connectionState}`;
-  const dotClass = connectionState === "connected" ? "state-dot-connected"
-    : connectionState === "connecting" ? "state-dot-connecting" : "state-dot-offline";
-  const header = $("#mqtt-state");
-  const dot = document.createElement("span");
-  dot.className = `state-dot ${dotClass}`;
-  header.replaceChildren(dot, document.createTextNode(headerLabel));
   const navDot = $("#mqtt-nav-dot");
   navDot.classList.toggle("is-connected", connectionState === "connected");
   navDot.classList.toggle("is-connecting", connectionState === "connecting");
