@@ -926,7 +926,7 @@ function renderDevice() {
       ${profileTabIntro("Let's map LoRaWAN payloads to BACnet objects", "lorawan-to-bacnet-config2.png", "Campus IoT mapping LoRaWAN payloads to BACnet objects")}
       <div class="field-grid">${mappingFields.join("")}</div>${instanceRangeTablesHtml(name)}
       <div class="objects-heading"><div><h2>LoRaWAN payloads <svg class="mapping-direction-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18m-4-4 4 4-4 4M21 16H3m4-4-4 4 4 4"/></svg> BACnet objects mapping <span class="object-count">${Object.keys(objects).length}</span></h2></div><button class="button button-outline" type="button" data-action="add-object">+ Add object</button></div>
-      <div class="object-list">${Object.entries(objects).map(([objectName, object]) => renderObject(objectName, object)).join("") || `<div class="empty-objects">No correspondence yet. Add a correspondence between LoRaWAN payload and BACnet object.</div>`}</div>`,
+      <div class="object-list">${Object.entries(objects).map(([objectName, object]) => renderObject(objectName, object)).join("") || `<div class="empty-objects">No correspondence between LoRaWAN payload and BACnet object</div>`}</div>`,
     bacnet: `${profileTabIntro("Which BMS would you like to connect?", "bacnet-config2.png", "Campus IoT connected to a BACnet controller")}
       <div class="field-grid"><div class="field-row field-half profile-bms-connection">${selectField("Which BMS ?", "deviceConnection", assignedConnection, connectionOptions).replace("data-path=", "data-device-connection=")}</div></div>
       <section class="previous-values" id="previous-values">${previousValuesHtml()}</section>`
@@ -1399,7 +1399,7 @@ function render() {
   $("#log-section").hidden = view !== "log";
   const pages = {
     "bms-home": ["BMS connections"],
-    "devices-home": ["LoRaWAN to BACnet", "Manage device profiles and their BACnet mappings."],
+    "devices-home": ["LoRaWAN to BACnet", ""],
     global: [state.selectedConnection || "BMS connections"],
     mqtt: ["MQTT connection"],
     log: ["Message logs", ""],
@@ -1896,7 +1896,8 @@ function appendMqttLog(entry) {
   message.className = "mqtt-log-message";
   message.textContent = entry.message;
   row.append(meta, message, createCopyButton(() => `${entry.level} ${entry.timestamp}\n${entry.message}`));
-  prependLogRow(log, row, $("#mqtt-log-count"));
+  prependLogRow(log, row);
+  $("#mqtt-log-count").textContent = `${log.querySelectorAll(".mqtt-log-entry").length} entries`;
 }
 
 // MQTT diagnostics UI: creates a button that copies the associated log text to the clipboard.
@@ -1937,15 +1938,14 @@ function appendRawMqttMessage(entry) {
   message.className = "mqtt-log-message";
   message.textContent = entry.payload;
   row.append(meta, message, createCopyButton(() => `${entry.topic}\n${entry.payload}`));
-  prependLogRow(log, row, $("#mqtt-raw-count"));
+  prependLogRow(log, row);
 }
 
 // MQTT diagnostics UI: inserts the newest log row and trims the displayed history.
-function prependLogRow(log, row, counter) {
+function prependLogRow(log, row) {
   log.querySelector(".mqtt-log-empty")?.remove();
   log.prepend(row);
   while (log.children.length > 300) log.lastElementChild.remove();
-  counter.textContent = `${log.querySelectorAll(".mqtt-log-entry").length} entries`;
   log.scrollTop = 0;
 }
 
@@ -1953,7 +1953,7 @@ function prependLogRow(log, row, counter) {
 function clearLog(logId) {
   const log = $(`#${logId}`);
   log.innerHTML = `<div class="mqtt-log-empty">${logId === "mqtt-raw-log" ? "No raw MQTT messages yet." : "No activity yet."}</div>`;
-  $(logId === "mqtt-raw-log" ? "#mqtt-raw-count" : "#mqtt-log-count").textContent = "0 entries";
+  if (logId === "mqtt-log") $("#mqtt-log-count").textContent = "0 entries";
 }
 
 // MQTT settings editor: collects broker credentials and network-server settings from the form.

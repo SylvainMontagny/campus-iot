@@ -88,6 +88,39 @@ test("MQTT status updates the sidebar and controls without a header status eleme
   assert.equal(elements["#mqtt-state"], undefined);
 });
 
+test("MQTT messages can be added and cleared without a raw-message counter", () => {
+  const { context, elements } = createEditor();
+  const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
+  assert.doesNotMatch(html, /id="mqtt-raw-count"/);
+  const log = () => ({
+    children: [],
+    set innerHTML(value) { this.content = value; this.children = []; },
+    querySelector() { return null; },
+    querySelectorAll() { return this.children; },
+    prepend(row) { this.children.unshift(row); }
+  });
+  elements["#mqtt-raw-log"] = log();
+  elements["#mqtt-log"] = log();
+  elements["#mqtt-log-count"] = {};
+  const originalQuery = context.document.querySelector;
+  context.document.querySelector = (selector) => {
+    assert.notEqual(selector, "#mqtt-raw-count");
+    return originalQuery(selector);
+  };
+  context.document.createElement = () => ({ append() {}, setAttribute() {}, addEventListener() {} });
+
+  vm.runInContext(`
+    clearLog("mqtt-raw-log"); clearLog("mqtt-log");
+    appendRawMqttMessage({ timestamp: "2025-01-01T00:00:00Z", topic: "topic", payload: "payload" });
+    appendMqttLog({ timestamp: "2025-01-01T00:00:00Z", level: "info", message: "message" });
+  `, context);
+  assert.equal(elements["#mqtt-raw-log"].children.length, 1);
+  assert.equal(elements["#mqtt-log-count"].textContent, "1 entries");
+  vm.runInContext('clearLog("mqtt-raw-log"); clearLog("mqtt-log")', context);
+  assert.equal(elements["#mqtt-raw-log"].children.length, 0);
+  assert.equal(elements["#mqtt-log-count"].textContent, "0 entries");
+});
+
 test("save buttons appear at the requested sections", () => {
   const { context, elements } = createEditor();
   vm.runInContext("renderGlobal(); renderDevice(); renderScheduleGlobal(); renderZone();", context);
@@ -151,6 +184,18 @@ test("zones and schedules heading has no global configuration subtitle", () => {
   `, context);
   assert.equal(elements["#page-title"].textContent, "Zones & Schedules");
   assert.equal(elements["#page-description"].textContent, "");
+});
+
+test("LoRaWAN section omits its subtitle and uses the updated empty mapping message", () => {
+  const { context, elements } = createEditor();
+  vm.runInContext(`
+    state.selectedView = "devices-home";
+    renderNavigation = () => {}; renderGlobal = () => {};
+    renderScheduleGlobal = () => {}; renderZone = () => {}; renderCategoryPage = () => {};
+    render();
+  `, context);
+  assert.equal(elements["#page-description"].textContent, "");
+  assert.match(elements["#device-editor"].innerHTML, /No correspondence between LoRaWAN payload and BACnet object<\/div>/);
 });
 
 test("section information is inside each section and each schedule tab has its own content", () => {
