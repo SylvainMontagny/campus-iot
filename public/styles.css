@@ -135,6 +135,18 @@ button { cursor: pointer; }
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 18px; margin-bottom: 27px; }
 .page-heading h1 { margin: 7px 0 5px; font-size: 26px; line-height: 1.2; letter-spacing: 0; }
 .page-heading p { margin: 0; color: var(--muted); font-size: 13px; }
+.section-info { position: relative; width: fit-content; margin-bottom: 12px; }
+.section-info-button { display: grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 1px solid #b8c8be; border-radius: 50%; color: var(--forest); background: #eaf2ec; font-size: 23px; line-height: 1; }
+.section-info-button:hover { background: #d7e9dc; border-color: var(--forest); }
+.section-info-button:focus-visible, .section-info-close:focus-visible { outline: 2px solid #54927a; outline-offset: 2px; }
+.section-info-popover { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: min(380px, calc(100vw - 52px)); padding: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); box-shadow: 0 6px 20px rgb(23 75 62 / 15%); color: var(--ink); font-size: 12px; line-height: 1.55; }
+.section-info-popover[hidden] { display: none; }
+.section-info-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.section-info-close { padding: 0 3px; border: 0; color: var(--muted); background: transparent; font-size: 20px; line-height: 1; }
+.section-info-close:hover { color: var(--ink); }
+.section-info-popover p { margin: 0; color: inherit; font-size: inherit; }
+.section-info-popover ul { margin: 8px 0 0; padding-left: 18px; }
+.device-card > .section-info { margin: 15px 19px 0; }
 .heading-actions { display: flex; gap: 8px; }
 .config-section { margin-bottom: 17px; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; }
 .global-section, .bms-objects { padding: 19px 21px 21px; border-top: 3px solid var(--forest); }

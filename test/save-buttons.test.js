@@ -10,7 +10,11 @@ function createEditor() {
   const document = {
     addEventListener(type, handler) { handlers[type] = handler; },
     querySelector(selector) {
-      elements[selector] ||= { innerHTML: "", addEventListener() {}, classList: { toggle() {} }, setAttribute() {} };
+      elements[selector] ||= {
+        innerHTML: "", addEventListener() {}, classList: { toggle() {} },
+        setAttribute(name, value) { this[name] = value; },
+        focus() { this.focused = true; }
+      };
       return elements[selector];
     }
   };
@@ -110,6 +114,71 @@ test("zones and schedules heading has no global configuration subtitle", () => {
   `, context);
   assert.equal(elements["#page-title"].textContent, "Zones & Schedules");
   assert.equal(elements["#page-description"].textContent, "");
+});
+
+test("section information is inside each section and each schedule tab has its own content", () => {
+  const { context, elements } = createEditor();
+  vm.runInContext(`
+    renderNavigation = () => {}; renderGlobal = () => {};
+    state.selectedView = "bms-home"; render();
+  `, context);
+  assert.match(elements["#mqtt-section-info"].innerHTML, /MQTT broker/);
+  assert.match(elements["#bms-section-info"].innerHTML, /Building Management System/);
+  assert.match(elements["#category-page"].innerHTML, /section-info-button[\s\S]*Building Management System[\s\S]*category-section-image/);
+  vm.runInContext('state.selectedView = "devices-home"; renderCategoryPage()', context);
+  assert.match(elements["#category-page"].innerHTML, /section-info-button[\s\S]*uplinks[\s\S]*downlinks[\s\S]*category-section-image/);
+  assert.match(elements["#device-editor"].innerHTML, /device-card">[\s\S]*section-info-button[\s\S]*uplinks/);
+
+  const schedule = elements["#schedule-global-editor"].innerHTML;
+  assert.match(schedule, /data-schedule-tab-panel="icalToScheduleConf"[^>]*>[\s\S]*?section-info-popover-icalToScheduleConf[\s\S]*?LoRaWAN devices present in the zone/);
+  assert.match(schedule, /data-schedule-tab-panel="scheduleEventsConf"[^>]*>[\s\S]*?section-info-popover-scheduleEventsConf[\s\S]*?add events to a BACnet schedule object/);
+  assert.equal((schedule.match(/data-section-info-button/g) || []).length, 2);
+
+  vm.runInContext('state.config.zonesSchedules.zones[0].configuration = EVENTS_CONF; renderZone()', context);
+  assert.match(elements["#zone-editor"].innerHTML, /section-info-button[\s\S]*add events to a BACnet schedule object/);
+});
+
+test("section information opens by click and closes by toggle, outside click, close button or Escape", async () => {
+  const { context, elements, handlers } = createEditor();
+  const closeButton = { focus() { this.focused = true; } };
+  const popover = { hidden: true, querySelector: () => closeButton };
+  const button = {
+    nextElementSibling: popover,
+    setAttribute(name, value) { this[name] = value; },
+    focus() { this.focused = true; }
+  };
+  const click = async (selector) => handlers.click({
+    target: { closest: (candidate) => candidate === selector ? (candidate === "[data-section-info-button]" ? button : {}) : null }
+  });
+  assert.equal(popover.hidden, true);
+  await click("[data-section-info-button]");
+  assert.equal(popover.hidden, false);
+  assert.equal(button["aria-expanded"], "true");
+  assert.equal(closeButton.focused, true);
+  await click("[data-section-info-popover]");
+  assert.equal(popover.hidden, false);
+  await click("[data-section-info-button]");
+  assert.equal(popover.hidden, true);
+  assert.equal(button["aria-expanded"], "false");
+  await click("[data-section-info-button]");
+  await click(null);
+  assert.equal(popover.hidden, true);
+  await click("[data-section-info-button]");
+  await click("[data-section-info-close]");
+  assert.equal(popover.hidden, true);
+  assert.equal(button.focused, true);
+  button.focused = false;
+  await click("[data-section-info-button]");
+  let prevented = false;
+  handlers.keydown({ key: "Escape", preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(popover.hidden, true);
+  assert.equal(button.focused, true);
+  await click("[data-section-info-button]");
+  elements["#schedule-global-editor"] = { contains: (element) => element === button };
+  vm.runInContext("selectScheduleTab(EVENTS_CONF)", context);
+  assert.equal(popover.hidden, true);
+  assert.equal(button["aria-expanded"], "false");
 });
 
 test("schedule default settings panels start closed and expand independently across renders", async () => {

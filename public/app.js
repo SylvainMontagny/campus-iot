@@ -140,6 +140,58 @@ const SCHEDULE_CONFIGS = [
   [EVENTS_CONF, "Add events to an existing BACnet schedule object"]
 ];
 
+const SECTION_INFO = {
+  mqtt: { description: "This section allows you to configure and establish a connection to an MQTT broker on your LoRaWAN Network Server." },
+  bms: { description: "This section allows you to establish communication with a Building Management System (BMS)." },
+  lorawan: {
+    description: "This section configures:",
+    items: [
+      "The mapping between LoRaWAN payload and BACnet objects for uplinks.",
+      "The mapping between BACnet objects and LoRaWAN payload for downlinks."
+    ]
+  },
+  [ICAL_CONF]: {
+    description: "This section configures for each zone:",
+    items: [
+      "The iCal calendar that controls the LoRaWAN devices.",
+      "The LoRaWAN devices present in the zone."
+    ]
+  },
+  [EVENTS_CONF]: {
+    description: "This section configures, for each zone, an iCal calendar used to add events to a BACnet schedule object."
+  }
+};
+
+let openSectionInfo = null;
+
+function sectionInfoHtml(key, instance) {
+  const info = SECTION_INFO[key];
+  return `<div class="section-info">
+    <button class="section-info-button" type="button" data-section-info-button aria-label="About this section" title="About this section" aria-haspopup="dialog" aria-controls="section-info-popover-${instance}" aria-expanded="false">ⓘ</button>
+    <div id="section-info-popover-${instance}" class="section-info-popover" data-section-info-popover role="dialog" aria-labelledby="section-info-title-${instance}" hidden>
+      <div class="section-info-heading">
+        <strong id="section-info-title-${instance}">About this section</strong>
+        <button class="section-info-close" type="button" data-section-info-close aria-label="Close information">×</button>
+      </div>
+      <p>${escapeHtml(info.description)}</p>
+      ${info.items?.length ? `<ul>${info.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+    </div>
+  </div>`;
+}
+
+function closeSectionInfo(restoreFocus = false) {
+  if (!openSectionInfo) return;
+  const { button, popover } = openSectionInfo;
+  openSectionInfo = null;
+  popover.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+  if (restoreFocus) button.focus();
+}
+
+function closeSectionInfoIn(container) {
+  if (openSectionInfo && container.contains(openSectionInfo.button)) closeSectionInfo();
+}
+
 // Zones & Schedules editor: returns the client-side defaults for zone settings.
 function defaultScheduleDefaults() {
   return {
@@ -695,6 +747,7 @@ function renderNavigation() {
 // Application navigation: renders the category home page for the current selection.
 function renderCategoryPage() {
   const container = $("#category-page");
+  closeSectionInfoIn(container);
   const lists = {
     "bms-home": {
       items: Object.entries(state.config.connections).map(([name, connection]) => {
@@ -741,6 +794,7 @@ function renderCategoryPage() {
   if (!page) return;
 
   container.innerHTML = `
+    ${sectionInfoHtml(state.selectedView === "bms-home" ? "bms" : "lorawan", state.selectedView)}
     ${state.selectedView === "bms-home" ? `<img class="category-section-image" src="/images/bacnet-connections.png" alt="Campus IoT connected to a BACnet controller through BACnet">` : ""}
     ${state.selectedView === "devices-home" ? `<img class="category-section-image profile-category-image" src="/images/lorawan-to-bacnet-config2.png" alt="LoRaWAN devices connected to Campus IoT and a BACnet controller">` : ""}
     ${page.addAction ? `<div class="category-actions${state.selectedView === "bms-home" ? " bms-category-actions" : ""}${state.selectedView === "devices-home" ? " profile-category-actions" : ""}">
@@ -820,9 +874,10 @@ function selectDeviceProfileTab(tab, focus = false) {
 // Device profile editor: renders the selected LoRaWAN profile and its BACnet object mappings.
 function renderDevice() {
   const container = $("#device-editor");
+  closeSectionInfoIn(container);
   const name = state.selectedDevice;
   if (!name) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-symbol" aria-hidden="true">+</div><h2>No device profiles yet</h2><p>Add a device profile to define its LoRaWAN fleet and BACnet points.</p><button class="button button-primary" type="button" data-action="add-device">Add device profile</button></div>`;
+    container.innerHTML = `${sectionInfoHtml("lorawan", "device")}<div class="empty-state"><div class="empty-symbol" aria-hidden="true">+</div><h2>No device profiles yet</h2><p>Add a device profile to define its LoRaWAN fleet and BACnet points.</p><button class="button button-primary" type="button" data-action="add-device">Add device profile</button></div>`;
     return;
   }
 
@@ -879,6 +934,7 @@ function renderDevice() {
 
   container.innerHTML = `
     <section class="device-card">
+      ${sectionInfoHtml("lorawan", "device")}
       <div class="panel-heading-row">
         <div class="device-profile-summary">
           <span class="panel-heading-copy"><strong>${escapeHtml(name)}</strong></span>
@@ -1159,6 +1215,7 @@ function renderScheduleConfSection(confKey, title) {
       <div class="field-row">${confField("Schedule update interval (seconds)", "timeBetweenScheduleUpdate", conf.timeBetweenScheduleUpdate, { min: 1 })}</div>
     </div>`;
   return `<section class="config-section schedule-section schedule-global-config" data-conf-key="${confKey}" aria-label="${escapeHtml(title)}">
+    ${sectionInfoHtml(confKey, confKey)}
     ${scheduleSettingsPanel(`${confKey}:basic`, basic, "Default basic settings")}
     ${scheduleSettingsPanel(isIcal ? "global" : "global-events", advanced, "Default advanced settings")}
     <div class="subsection-heading debug-heading"><div><h3>Message logs</h3></div></div>
@@ -1181,7 +1238,9 @@ function renderScheduleConfSection(confKey, title) {
 
 // Zones & Schedules editor: renders global settings for both schedule use cases.
 function renderScheduleGlobal() {
-  $("#schedule-global-editor").innerHTML = `
+  const container = $("#schedule-global-editor");
+  closeSectionInfoIn(container);
+  container.innerHTML = `
     <div class="device-tabs" role="tablist" aria-label="Zones and schedules configuration">
       ${SCHEDULE_CONFIGS.map(([key, title]) => `<button class="device-tab" type="button" role="tab" id="schedule-tab-${key}" aria-controls="schedule-panel-${key}" aria-selected="${state.selectedScheduleTab === key}" tabindex="${state.selectedScheduleTab === key ? "0" : "-1"}" data-schedule-tab="${key}">${escapeHtml(title)}</button>`).join("")}
     </div>
@@ -1198,10 +1257,11 @@ function selectScheduleTab(key, focus = false) {
 // Zones & Schedules editor: renders the selected zone's settings and device bindings.
 function renderZone() {
   const container = $("#zone-editor");
+  closeSectionInfoIn(container);
   const { zones } = state.config.zonesSchedules;
   const zone = zones[state.selectedZone];
   if (!zone) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-symbol" aria-hidden="true">+</div><h2>No zones yet</h2><p>Add a zone to synchronise its agenda with a BACnet schedule.</p><button class="button button-primary" type="button" data-action="add-zone">Add zone</button></div>`;
+    container.innerHTML = `${sectionInfoHtml(ICAL_CONF, "zone")}<div class="empty-state"><div class="empty-symbol" aria-hidden="true">+</div><h2>No zones yet</h2><p>Add a zone to synchronise its agenda with a BACnet schedule.</p><button class="button button-primary" type="button" data-action="add-zone">Add zone</button></div>`;
     return;
   }
   const eventsOnly = confKeyOfZone(zone) === EVENTS_CONF;
@@ -1243,6 +1303,7 @@ function renderZone() {
   container.innerHTML = `
     <div class="section-heading device-heading"><div><h2>Zone</h2></div></div>
     <section class="config-section schedule-section${zone.excluded ? " is-zone-excluded" : ""}">
+      ${sectionInfoHtml(confKeyOfZone(zone), "zone")}
       <div class="section-heading"><div><h2>Basic settings</h2></div>      <div class="heading-actions"><button class="zone-toggle-button" type="button" data-action="toggle-zone-excluded" title="${zone.excluded ? "Excluded – click to include" : "Included – click to exclude"}" aria-label="${zone.excluded ? "Include zone" : "Exclude zone"}"><span class="zone-toggle ${zone.excluded ? "is-off" : "is-on"}" aria-hidden="true"><i>${zone.excluded ? "✕" : "✓"}</i></span></button><button class="button button-outline button-small" type="button" data-action="reset-zone-defaults">Set default</button><button class="button button-danger-quiet button-small" type="button" data-action="delete-zone">Remove</button></div></div>
       <div class="field-grid">
         <div class="field-row">${eventsOnly ? zoneField(inputField("BACnet schedule ID", "scheduleID", zone.scheduleID ?? "", { type: "number", min: 0, step: 1 })) : zoneField(inputField("Zone / schedule name", "scheduleName", zone.scheduleName))}</div>
@@ -1319,6 +1380,9 @@ function handleZoneDeviceField(input) {
 
 // Application UI: rerenders the page sections and displays only the selected view.
 function render() {
+  closeSectionInfo();
+  $("#mqtt-section-info").innerHTML = sectionInfoHtml("mqtt", "mqtt");
+  $("#bms-section-info").innerHTML = sectionInfoHtml("bms", "bms-connection");
   renderNavigation();
   renderGlobal();
   renderDevice();
@@ -1997,6 +2061,11 @@ document.addEventListener("mousedown", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && openSectionInfo) {
+    event.preventDefault();
+    closeSectionInfo(true);
+    return;
+  }
   const scheduleTab = event.target.closest('[role="tab"][data-schedule-tab]');
   if (scheduleTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
     const index = SCHEDULE_CONFIGS.findIndex(([key]) => key === scheduleTab.dataset.scheduleTab);
@@ -2147,6 +2216,24 @@ document.addEventListener("change", (event) => {
 });
 
 document.addEventListener("click", async (event) => {
+  const infoButton = event.target.closest("[data-section-info-button]");
+  if (infoButton) {
+    if (openSectionInfo?.button === infoButton) closeSectionInfo();
+    else {
+      closeSectionInfo();
+      const popover = infoButton.nextElementSibling;
+      openSectionInfo = { button: infoButton, popover };
+      popover.hidden = false;
+      infoButton.setAttribute("aria-expanded", "true");
+      popover.querySelector("[data-section-info-close]").focus();
+    }
+    return;
+  }
+  if (event.target.closest("[data-section-info-close]")) {
+    closeSectionInfo(true);
+    return;
+  }
+  if (openSectionInfo && !event.target.closest("[data-section-info-popover]")) closeSectionInfo();
   const passwordToggle = event.target.closest("[data-password-toggle]");
   if (passwordToggle) {
     const input = $(`#${passwordToggle.dataset.passwordToggle}`);
