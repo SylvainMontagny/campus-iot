@@ -4,6 +4,16 @@ const NETWORKS = {
   actility: { uplinkSuffix: "/uplink", downlinkSuffix: "/downlink" }
 };
 
+function scalarPayloadPaths(value, prefix = "") {
+  if (value === null || value === undefined) return [];
+  if (typeof value !== "object") return prefix ? [prefix] : [];
+  return Object.entries(value).flatMap(([key, child]) => {
+    if (!Array.isArray(value) && (!key || /[.\[\]\s]/.test(key))) return [];
+    const path = Array.isArray(value) ? `${prefix}[${key}]` : prefix ? `${prefix}.${key}` : key;
+    return scalarPayloadPaths(child, path);
+  });
+}
+
 function extractPayloadCatalogEntry(rawPayload) {
   let payload;
   try {
@@ -16,15 +26,23 @@ function extractPayloadCatalogEntry(rawPayload) {
 
   let deviceName;
   let devicePayload;
+  let requea = false;
   if (Object.hasOwn(payload, "deviceInfo")) {
     if (payload.fPort === 0 || !Object.hasOwn(payload, "object")) return null;
     deviceName = payload.deviceInfo?.deviceName;
     devicePayload = payload.object;
   }
+  if (Object.hasOwn(payload, "uplink")) {
+    if (!payload.uplink || !Object.hasOwn(payload.uplink, "decoded")) return null;
+    deviceName = payload.uplink.description;
+    devicePayload = payload.uplink.decoded;
+    requea = true;
+  }
   if (Object.hasOwn(payload, "end_device_ids")) {
     if (!payload.uplink_message || !Object.hasOwn(payload.uplink_message, "decoded_payload")) return null;
     deviceName = payload.end_device_ids?.device_id;
     devicePayload = payload.uplink_message.decoded_payload;
+    requea = false;
   }
   if (Object.hasOwn(payload, "DevEUI_uplink")) {
     if (Object.hasOwn(payload, "DevEUI_notification") || Object.hasOwn(payload, "DevEUI_downlink_Rejected")) return null;
@@ -32,11 +50,12 @@ function extractPayloadCatalogEntry(rawPayload) {
     if (!uplink || !Object.hasOwn(uplink, "payload")) return null;
     deviceName = uplink.CustomerData?.name;
     devicePayload = uplink.payload;
+    requea = false;
   }
 
   const match = String(deviceName).match(/^(.*)-(\d+)$/);
   if (!match || !devicePayload || typeof devicePayload !== "object" || Array.isArray(devicePayload)) return null;
-  return { deviceProfile: match[1], payloadNames: Object.keys(devicePayload) };
+  return { deviceProfile: match[1], payloadNames: requea ? scalarPayloadPaths(devicePayload) : Object.keys(devicePayload) };
 }
 
 // LoRaWAN-to-BACnet mapping: decodes network-server uplinks and resolves payload fields to a configured device profile.
@@ -55,6 +74,7 @@ function mapIncomingPacket(topic, rawPayload, deviceProfiles) {
 
   let networkServer;
   if (Object.hasOwn(payload, "deviceInfo")) networkServer = "chirpstack";
+  if (Object.hasOwn(payload, "uplink")) networkServer = "requea";
   if (Object.hasOwn(payload, "end_device_ids")) networkServer = "tts";
   if (Object.hasOwn(payload, "DevEUI_uplink")) networkServer = "actility";
   if (!networkServer) return { error: "Unknown network server payload format" };
@@ -70,7 +90,15 @@ function mapIncomingPacket(topic, rawPayload, deviceProfiles) {
   let deviceEui;
   let devicePayload;
   let topicDownlink;
-  if (networkServer === "tts") {
+  if (networkServer === "requea") {
+    const uplink = payload.uplink;
+    deviceName = uplink?.description;
+    deviceEui = uplink?.deveui;
+    if (!uplink || !Object.hasOwn(uplink, "decoded")) {
+      return { error: `${deviceName} : No payload decoder configured on the Network Server` };
+    }
+    devicePayload = uplink.decoded;
+  } else if (networkServer === "tts") {
     deviceName = payload.end_device_ids?.device_id;
     deviceEui = payload.end_device_ids?.dev_eui;
     topicDownlink = topic.replace(NETWORKS.tts.uplinkSuffix, "") + NETWORKS.tts.downlinkSuffix;
@@ -135,7 +163,8 @@ function mapIncomingPacket(topic, rawPayload, deviceProfiles) {
   device.identity.deviceNum = deviceNumber;
   device.identity.devEUI = deviceEui;
   device.mqtt ||= {};
-  device.mqtt.topicDownlink = topicDownlink;
+  if (topicDownlink) device.mqtt.topicDownlink = topicDownlink;
+  else delete device.mqtt.topicDownlink;
 
   for (const [objectName, object] of Object.entries(device.bacnet.objects)) {
     if (object.assignementMode === "auto") {

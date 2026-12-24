@@ -424,6 +424,7 @@ app.put("/api/config", async (request, response, next) => {
 
     const previousDeviceProfiles = (await readConfig()).deviceProfiles;
     await writeConfig(config);
+    payloadCatalog.updateProfiles(previousDeviceProfiles, config.deviceProfiles);
     mqttService.updateProfileCache(previousDeviceProfiles, config.deviceProfiles);
     mqttService.updateClassCPolling(config.deviceProfiles);
     const warnings = zonesSchedules === undefined ? [] : findDuplicateIcalUrls(zonesSchedules.zones);

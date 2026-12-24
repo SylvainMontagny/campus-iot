@@ -18,7 +18,7 @@ The application runs as a Node.js web server (Node.js 20 or later) and serves it
 - **Zones and schedules:** Retrieves iCalendar events, applies zone rules and updates BACnet schedules. For REST-connected controllers, it also maintains schedule-output analog values and bindings to device objects.
 - **Configuration management:** Edits, validates, saves, imports and exports device profiles, BMS connections, MQTT settings and zone/schedule settings. The device profile section organizes settings into LoRaWAN, LoRaWAN to BACnet, BACnet and Overview tabs. AV and BV allocation settings and availability tables are grouped under collapsed Analog values and Binary values sections. Overview summarizes the device class, fleet size, BMS connection and directional payload mappings, including each BACnet object's AV or BV type and automatic instance offset or manual instance number.
 - **Authentication and diagnostics:** Optionally protects the interface and APIs with a password; shows MQTT status, received messages and application logs. Device-profile debug controls are available under the collapsed Debug options section in Overview.
-- **Payload-name catalogue:** Learns decoded payload field names from supported uplinks and makes the accumulated names available to the configuration editor.
+- **Payload-name catalogue:** Learns decoded payload field names from supported uplinks in memory and makes the accumulated names available to the configuration editor.
 
 ## C. Sequential functional flow
 
@@ -121,8 +121,8 @@ APPLICATION START
 
 - **Objective:** Define how each LoRaWAN device fleet is represented by BACnet analog-value and binary-value objects.
 - **Trigger:** A decoded uplink arrives on the subscribed MQTT topic.
-- **Steps:** The application recognizes supported payload formats for The Things Stack/TTN, ChirpStack or Actility; extracts the device name, device identifier and decoded fields; and expects a name consisting of a profile name followed by a hyphen and device number. It checks that the profile exists, the number is within the profile’s configured maximum, and the incoming network server matches the profile. Configured payload fields are mapped to BACnet objects, with automatic instance numbers calculated from the profile’s offsets, per-device ranges and device number.
-- **Data and effects:** The mapped device snapshot contains its resolved identity, object names, values, controller and downlink topic. Decoded field names are added to the local catalogue for later selection in the editor.
+- **Steps:** The application recognizes supported payload formats for The Things Stack/TTN, ChirpStack, Actility or Requea; extracts the device name, device identifier and decoded fields; and expects a name consisting of a profile name followed by a hyphen and device number. For Requea, the device name comes from `uplink.description` and mapped fields come from `uplink.decoded`. It checks that the profile exists, the number is within the profile’s configured maximum, and the incoming network server matches the profile. Configured payload fields are mapped to BACnet objects, with automatic instance numbers calculated from the profile’s offsets, per-device ranges and device number.
+- **Data and effects:** The mapped device snapshot contains its resolved identity, object names, values, controller and, where supported, downlink topic. Decoded field names are added to the in-memory catalogue for later selection in the editor. Requea suggestions use paths to scalar values, such as `data[0].valveTemperature`.
 - **Interactions:** The resulting snapshot is processed by the selected BMS adapter, then may be passed to downlink evaluation.
 - **Conditions:** Messages without a decoder, with missing mapped fields, with invalid device names or with a network-server mismatch are rejected from BMS processing. A profile with no object mappings is reported as a warning.
 
@@ -147,7 +147,7 @@ APPLICATION START
 - **Objective:** Send control values back to LoRaWAN devices only when configured conditions call for them.
 - **Trigger:** Normally, a successfully processed uplink; for Class C profiles, a 10-second polling timer after the device has been seen.
 - **Steps:** Downlink objects are checked against their configured strategy: value changed, changed outside a configured range, or differs from a selected uplink object (with or without a range). Among triggered objects, high port priority takes precedence over low priority. Values for downlink objects sharing the selected port are grouped into one payload.
-- **Data and effects:** The generated JSON is published to the device’s downlink topic. The Things Stack/TTN uses a push or replace topic and decoded payload structure; ChirpStack and Actility use their respective command/downlink structures. The application records values used for later change comparisons.
+- **Data and effects:** The generated JSON is published to the device’s downlink topic. The Things Stack/TTN uses a push or replace topic and decoded payload structure; ChirpStack and Actility use their respective command/downlink structures. Requea MQTT downlinks are not currently supported. The application records values used for later change comparisons.
 - **Conditions:** The MQTT client must be connected and the BMS operation must succeed. The confirmation flag is enabled for the two “on change of this value” strategies. ChirpStack queue flushing is explicitly not supported by the implemented path.
 
 ### 6. Zones, iCalendar events and BACnet schedules
@@ -167,7 +167,7 @@ APPLICATION START
 - **Objective:** Let an operator manage all settings without editing the data files directly.
 - **Trigger:** User edits a form, saves settings, opens the JSON editor, or imports/exports configuration.
 - **Steps:** Device profiles and schedule settings are validated before saving. Imports accept supported JSON files individually or in a ZIP archive and are validated before replacing the browser’s working configuration. Export downloads device profiles, MQTT settings, zones/schedules and BMS connections together in a ZIP archive. MQTT connection settings can also be saved when the user requests a broker connection.
-- **Data and effects:** Settings are persisted as JSON files in the application data directory. Configuration writes use temporary files before replacing the stored files. The payload-name catalogue is updated as supported uplinks are received and is returned to the editor.
+- **Data and effects:** Settings are persisted as JSON files in the application data directory. Configuration writes use temporary files before replacing the stored files. The payload-name catalogue is held in memory, updated as supported uplinks are received and returned to the editor. It is cleared on application restart; saving a modified profile clears only that profile's suggestions.
 - **Interactions:** A successful save updates profile runtime state and Class C polling; if zones/schedules were included, it also replaces their active loops.
 
 ### 8. Logs and live status
@@ -183,11 +183,11 @@ APPLICATION START
 | Communication | Role and exchanged information | Trigger |
 |---|---|---|
 | **Browser ↔ application REST API** | The browser sends and receives JSON for authentication, configuration, MQTT settings/status/logs, BMS tools, calendar tests and the payload catalogue. | Page initialization, periodic status refreshes and explicit user actions. |
-| **MQTT broker ↔ application** | The application subscribes to the configured topic and receives network-server uplink JSON. It publishes JSON downlinks using the network server’s topic and payload format. Supported uplink formats are The Things Stack/TTN, ChirpStack and Actility. | Broker connect/subscribe; incoming messages; an eligible downlink decision. |
+| **MQTT broker ↔ application** | The application subscribes to the configured topic and receives network-server uplink JSON. It publishes JSON downlinks using the network server’s topic and payload format where supported. Supported uplink formats are The Things Stack/TTN, ChirpStack, Actility and Requea; Requea MQTT downlinks are not currently supported. | Broker connect/subscribe; incoming messages; an eligible downlink decision. |
 | **Native BACnet ↔ BMS** | BACnet communication uses UDP port 47808. The application reads/writes object present values and schedule properties, creates missing mapped objects when possible, discovers devices with Who-Is, and performs schedule setup/binding operations. | Connection tests, object tools, mapped MQTT uplinks, Class C polling or schedule startup/update. |
 | **Distech Controls REST API ↔ BMS** | HTTPS requests use the Distech Controls v2 API for object reads/writes, object creation/deletion, schedules, schedule-output analog values and bindings. The application uses configured Basic credentials. The current adapter accepts self-signed controller certificates. | The same functional events as native BACnet, when a connection uses the REST protocol. |
 | **iCalendar source → application** | HTTP or HTTPS calendar content is retrieved and interpreted as VEVENT records, including recurring occurrences, descriptions, summaries, start/end times and exclusions. | Calendar test requests or recurring schedule updates. |
-| **Local JSON storage** | Device profiles, controller assignments, MQTT settings, zones/schedules, learned payload names and optional password hash are read or written locally. | Startup, configuration changes, payload learning or authentication changes. |
+| **Local JSON storage** | Device profiles, controller assignments, MQTT settings, zones/schedules and optional password hash are read or written locally. | Startup, configuration changes or authentication changes. |
 
 “BACnet” and “Distech REST API” are separate BMS connection modes; the REST API is not the LoRaWAN network-server connection. MQTT is used for device uplinks and downlinks, while BACnet/REST handles controller objects and schedules.
 

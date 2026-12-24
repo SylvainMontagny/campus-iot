@@ -32,6 +32,7 @@ test("serves MQTT status, validates connection settings, and exposes the MQTT vi
   const page = await pageResponse.text();
   assert.equal(pageResponse.status, 200);
   assert.match(page, /MQTT connection/);
+  assert.match(page, /<option value="requea">Requea<\/option>/);
   assert.match(page, /id="mqtt-topic"/);
   assert.match(page, /id="mqtt-log"/);
 });

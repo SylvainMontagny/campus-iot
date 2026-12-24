@@ -36,15 +36,39 @@ test("extracts payload names from uplinks for each supported network server", ()
   const packets = [
     { end_device_ids: { device_id: "sensor-1" }, uplink_message: { decoded_payload: { temperature: 21, humidity: 45 } } },
     { deviceInfo: { deviceName: "sensor-2" }, object: { temperature: 22 } },
+    { uplink: { description: "sensor-3", decoded: { data: [{ temperature: 23 }] } } },
     { DevEUI_uplink: { CustomerData: { name: "sensor-3" }, payload: { temperature: 23 } } }
   ];
 
   assert.deepEqual(packets.map(extractPayloadCatalogEntry), [
     { deviceProfile: "sensor", payloadNames: ["temperature", "humidity"] },
     { deviceProfile: "sensor", payloadNames: ["temperature"] },
+    { deviceProfile: "sensor", payloadNames: ["data[0].temperature"] },
     { deviceProfile: "sensor", payloadNames: ["temperature"] }
   ]);
   assert.equal(extractPayloadCatalogEntry({ DevEUI_uplink: {}, DevEUI_notification: {} }), null);
+});
+
+test("suggests usable scalar paths from Requea decoded objects and arrays", () => {
+  const packet = { uplink: {
+    description: "usmb-valve-1",
+    decoded: {
+      data: [
+        { valveTemperature: 25, ts: 1798138369249, valveSetpoint: 25 },
+        { nested: { value: 17 } }
+      ],
+      active: true,
+      empty: [],
+      missing: null
+    }
+  } };
+  assert.deepEqual(extractPayloadCatalogEntry(Buffer.from(JSON.stringify(packet))), {
+    deviceProfile: "usmb-valve",
+    payloadNames: [
+      "data[0].valveTemperature", "data[0].ts", "data[0].valveSetpoint",
+      "data[1].nested.value", "active"
+    ]
+  });
 });
 
 test("records payload names from MQTT uplinks even when the profile is not configured", async () => {
@@ -67,6 +91,34 @@ test("records payload names from MQTT uplinks even when the profile is not confi
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(catalogEntries, [{ deviceProfile: "sensor", payloadNames: ["temperature", "humidity"] }]);
+  service.disconnect();
+});
+
+test("records Requea nested paths from received MQTT messages", async () => {
+  const fakeClient = new EventEmitter();
+  fakeClient.subscribe = (_topic, callback) => callback(null);
+  fakeClient.end = () => {};
+  const entries = [];
+  const service = createMqttService({
+    getDeviceProfiles: async () => ({}),
+    onPayloadCatalogUpdate: async (entry) => entries.push(entry),
+    clientFactory: () => fakeClient
+  });
+
+  service.connect({ server: "broker.local", port: 8883, topic: "usmb/iot/up" });
+  fakeClient.emit("connect");
+  fakeClient.emit("message", "usmb/iot/up", Buffer.from(JSON.stringify({
+    uplink: {
+      description: "usmb-valve-1",
+      decoded: { data: [{ valveTemperature: 25, valveSetpoint: 25 }] }
+    }
+  })));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(entries, [{
+    deviceProfile: "usmb-valve",
+    payloadNames: ["data[0].valveTemperature", "data[0].valveSetpoint"]
+  }]);
   service.disconnect();
 });
 
@@ -100,6 +152,25 @@ test("processes a profile configured for The Things Stack (ttn) like tts", () =>
   })), deviceProfiles);
   assert.equal(result.error, undefined);
   assert.equal(result.device.mqtt.topicDownlink, "v3/app@ttn/devices/sensor-2/down");
+});
+
+test("maps Requea uplinks from description and decoded data without a downlink topic", () => {
+  const deviceProfiles = makeDeviceProfiles();
+  deviceProfiles.sensor.lorawan.networkServer = "requea";
+  deviceProfiles.sensor.bacnet.objects.temperature.lorawanPayloadName = "data[0].valveTemperature";
+  const result = mapIncomingPacket("requea/uplink", {
+    uplink: {
+      description: "sensor-1",
+      deveui: "ECDB86FFFDD6D9FE",
+      decoded: { data: [{ valveTemperature: 25 }] }
+    }
+  }, deviceProfiles);
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.device.identity.deviceName, "sensor-1");
+  assert.equal(result.device.identity.devEUI, "ECDB86FFFDD6D9FE");
+  assert.equal(result.device.bacnet.objects.temperature.value, 25);
+  assert.equal(Object.hasOwn(result.device.mqtt, "topicDownlink"), false);
 });
 
 test("maps device number zero for each network server and both BACnet object types", () => {
@@ -359,6 +430,22 @@ test("encodes confirmed status from the triggering strategy for each network ser
       }
     }
   }
+});
+
+test("does not generate MQTT downlinks for Requea", () => {
+  const device = {
+    identity: { deviceName: "valve-1" },
+    controller: { protocol: "bacnet" },
+    lorawan: { networkServer: "requea" },
+    mqtt: {},
+    bacnet: { objects: {
+      setpoint: { dataDirection: "downlink", value: 20, downlinkPort: 3, downlinkPortPriority: "high", downlinkStrategy: "onChangeOfThisValue" }
+    } }
+  };
+  const previous = structuredClone(device);
+  previous.bacnet.objects.setpoint.value = 10;
+
+  assert.equal(prepareDownlink(device, { "valve-1": previous }), null);
 });
 
 test("uses the selected trigger's strategy when a port combines different strategies", () => {

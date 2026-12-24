@@ -255,10 +255,11 @@ function defaultConnection() {
 
 // The LoRaWAN network server is chosen on the MQTT connection page and applies to every device profile.
 const NETWORK_PREFILLS = {
-  ttn: { server: "eu1.cloud.thethings.network", username: "YOUR_APPLICATION_ID@ttn", topic: "v3/YOUR_APPLICATION_ID@ttn/devices/+/up" },
-  tts: { server: "eu1.cloud.thethings.network", username: "YOUR_APPLICATION_ID", topic: "v3/YOUR_APPLICATION_ID/devices/+/up" },
-  chirpstack: { topic: "application/YOUR_APPLICATION_ID/device/+/event/up" },
-  actility: {}
+  ttn: { server: "eu1.cloud.thethings.network", port: "1883", username: "YOUR_APPLICATION_ID@ttn", topic: "v3/YOUR_APPLICATION_ID@ttn/devices/+/up" },
+  tts: { server: "eu1.cloud.thethings.network", port: "1883", username: "YOUR_APPLICATION_ID", topic: "v3/YOUR_APPLICATION_ID/devices/+/up" },
+  chirpstack: { port: "1883", topic: "application/YOUR_APPLICATION_ID/device/+/event/up" },
+  actility: { port: "1883" },
+  requea: { server: "XXX.requea.com", port: "8883" }
 };
 const MQTT_TEXT_FIELDS = ["networkServer", "server", "port", "username", "password", "topic", "grpcApiKey", "serverAddress", "grpcPort"];
 
@@ -275,12 +276,12 @@ function networkSettings() {
 // MQTT settings editor: updates untouched defaults when the selected network server changes.
 function applyNetworkPrefill(onlyEmpty = false) {
   const prefill = NETWORK_PREFILLS[$("#mqtt-networkServer").value] || {};
-  for (const field of ["server", "username", "topic"]) {
+  for (const field of ["server", "port", "username", "topic"]) {
     const input = $(`#mqtt-${field}`);
     const isPrefilled = Object.values(NETWORK_PREFILLS).some((values) => values[field] === input.value);
     if (!input.value || (!onlyEmpty && isPrefilled)) input.value = prefill[field] ?? "";
   }
-  if (!$("#mqtt-port").value) $("#mqtt-port").value = "1883";
+  if (!$("#mqtt-port").value) $("#mqtt-port").value = prefill.port || "1883";
 }
 
 // MQTT settings editor: shows ChirpStack-only API settings when that network server is selected.

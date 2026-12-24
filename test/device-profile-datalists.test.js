@@ -61,6 +61,25 @@ test("new BACnet objects render empty half-width payload and object name fields"
   assert.match(html, /<span>BACnet object name<\/span><input[^>]*value=""/);
 });
 
+test("offers nested Requea paths in the payload name datalist", () => {
+  const { context } = createEditorContext();
+  const html = vm.runInContext(`
+    state.selectedDevice = "usmb-valve";
+    state.config = { deviceProfiles: {
+      "usmb-valve": { bacnet: { objects: {
+        temperature: { dataDirection: "uplink", objectType: "analogValue", assignementMode: "auto" }
+      } } }
+    } };
+    state.lorawanPayloadCatalog = {
+      "usmb-valve": ["data[0].valveTemperature", "data[0].valveSetpoint"]
+    };
+    renderObject("temperature", state.config.deviceProfiles["usmb-valve"].bacnet.objects.temperature);
+  `, context);
+
+  assert.match(html, /<option value="data\[0\]\.valveTemperature"><\/option>/);
+  assert.match(html, /<option value="data\[0\]\.valveSetpoint"><\/option>/);
+});
+
 test("device profile message logs render the class C downlink option", () => {
   const { context, container } = createEditorContext();
   vm.runInContext(`
